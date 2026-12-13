@@ -9,20 +9,29 @@ export function supportsSiwcBinding(file: AuthFileItem): boolean {
   );
 }
 
-
+/** Credentials that can be picked as the SIWC binding target, sorted by name. */
 export function listSiwcTargets(files: readonly AuthFileItem[]): AuthFileItem[] {
   return files
     .filter(supportsSiwcBinding)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
-export type SiwcBindingStatus = 'active' | 'bound' | 'unbound';
+export type SiwcBindingStatus = 'active' | 'invalid' | 'bound' | 'unbound';
 
 export function getSiwcBindingStatus(file: AuthFileItem): SiwcBindingStatus {
+  switch (file.siwcStatus) {
+    case 'valid':
+      return 'active';
+    case 'invalid':
+      return 'invalid';
+    case 'off':
+      return file.siwcBound ? 'bound' : 'unbound';
+  }
+  // Older v8 backends only report the use flag and presence of binding material.
   return file.useSiwc && file.siwcBound ? 'active' : file.siwcBound ? 'bound' : 'unbound';
 }
 
-
+/** Validate the fixed redirect URI without rewriting the pasted callback. */
 export function isSiwcCallbackValid(value: string, state: string): boolean {
   try {
     const raw = value.trim();
@@ -42,9 +51,9 @@ export function isSiwcCallbackValid(value: string, state: string): boolean {
   }
 }
 
-
-
-
+/** A start is never aborted: its late response is needed to clean up the server session.
+ * If the network loses that response, the server TTL remains the backstop.
+ */
 export function createSiwcStart<T extends { state: string }>(options: {
   start: () => Promise<T>;
   cancel: (state: string) => Promise<unknown>;

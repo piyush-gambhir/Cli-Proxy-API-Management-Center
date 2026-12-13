@@ -5,6 +5,7 @@ import { buildThinkingFromLevels, readThinkingLevels, type ThinkingLevel } from 
 export interface ModelOptionsInput {
   displayName?: string;
   maxContextLength?: string;
+  openapi?: boolean;
   forceMapping?: boolean;
   isCompat?: boolean;
   supportConfigurationUpdate?: boolean;
@@ -30,6 +31,7 @@ export function readModelOptions(model: ModelAlias): ModelOptionsInput & {
   return {
     displayName: model.displayName,
     maxContextLength: model.maxContextLength?.toString(),
+    openapi: model.openapi,
     forceMapping: model.forceMapping,
     isCompat: model.isCompat,
     supportConfigurationUpdate: model.supportConfigurationUpdate,
@@ -45,7 +47,7 @@ export function readModelOptions(model: ModelAlias): ModelOptionsInput & {
       typeof thinking?.zero_allowed === 'boolean' ? thinking.zero_allowed : undefined,
     thinkingDynamicAllowed:
       typeof thinking?.dynamic_allowed === 'boolean' ? thinking.dynamic_allowed : undefined,
-
+    // Budget allowances are not discrete effort levels.
     thinkingLevels: readThinkingLevels({ levels: thinking?.levels }),
   };
 }
@@ -101,6 +103,7 @@ export function buildModelOptions(entry: ModelEntryInput): Partial<ModelAlias> {
   return {
     displayName: entry.displayName?.trim() || undefined,
     maxContextLength: numberValue(entry.maxContextLength),
+    openapi: entry.openapi,
     forceMapping: entry.forceMapping,
     isCompat: entry.isCompat,
     supportConfigurationUpdate: entry.supportConfigurationUpdate,
@@ -147,9 +150,9 @@ export function validateModelOptions(entries: ModelEntryInput[]): string | null 
       )
     )
       return 'providersPage.modelOptions.invalidBudget';
-
-
-
+    // Go uses zero for omitted bounds. Only min=max=0 means no numeric range;
+    // a zero maximum with a positive minimum is not an unlimited budget.
+    // Keep pre-existing configurations editable when their budget was not touched.
     if (
       (entry.thinkingBudgetTouched || !entry.thinkingJson?.trim()) &&
       Number(min ?? 0) > Number(max ?? 0)

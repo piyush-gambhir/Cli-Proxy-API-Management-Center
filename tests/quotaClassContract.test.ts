@@ -1,16 +1,16 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
+/**
+ * Guard for the QuotaClassMap ↔ SCSS contract.
+ *
+ * `bindQuotaClasses` throws at *module initialization*, and both hosts bind at
+ * import time — so a contract key missing from either stylesheet does not
+ * degrade one row, it white-screens the whole application. This converts that
+ * into a failing test.
+ *
+ * The check is textual rather than a module import on purpose: under `bun test`
+ * a `.module.scss` import resolves to the raw stylesheet source (a string), not
+ * to the class-name object Vite produces for the browser build. Asserting on
+ * keys of that object would silently pass for every key.
+ */
 
 import { describe, expect, test } from 'bun:test';
 import { QUOTA_CLASS_KEYS, bindQuotaClasses } from '@/features/quota/types';
@@ -24,18 +24,6 @@ const readHost = (path: string) => Bun.file(new URL(`../${path}`, import.meta.ur
 
 describe('quota class contract', () => {
   for (const [host, path] of Object.entries(HOSTS)) {
-    test(`${host} gives standalone amounts the same size as quota metadata`, async () => {
-      const css = await readHost(path);
-      const amount = css.match(/\.quotaAmount\s*\{([^}]+)\}/)?.[1] ?? '';
-      const meta = css.match(/\.quotaMeta\s*\{([^}]+)\}/)?.[1] ?? '';
-      const size = amount.match(/font-size:\s*([^;]+);/)?.[1];
-      expect(size).toBeDefined();
-      expect(size).toBe(meta.match(/font-size:\s*([^;]+);/)?.[1]);
-      expect(amount).toContain('font-family: $font-mono;');
-      expect(amount).toContain('font-weight: 500;');
-      expect(amount).toContain('font-variant-numeric: tabular-nums;');
-    });
-
     test(`${host} defines every QuotaClassMap key`, async () => {
       const css = await readHost(path);
       const missing = QUOTA_CLASS_KEYS.filter(

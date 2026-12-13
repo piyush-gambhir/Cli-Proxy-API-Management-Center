@@ -53,7 +53,7 @@ export function ResetChooser(props: Props) {
           <p className={styles.summary} aria-live="polite">
             {selected
               ? t('ledger.reset_spend_summary', { kind: kindOf(selected) })
-              : t('ledger.reset_pick_one')}
+              : t('ledger.reset_pick_required')}
           </p>
           <Button variant="secondary" onClick={props.onClose} disabled={props.busy}>
             {t('common.cancel')}

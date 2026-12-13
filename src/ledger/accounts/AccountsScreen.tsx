@@ -139,7 +139,7 @@ export function AccountsScreen() {
   const { syncingModelCatalog, syncModelCatalog } = useModelCatalogSync(invalidateModels);
 
 
-  const { excluded, loadExcluded } = useAuthFilesOauth({ viewMode: 'list', files });
+  const { excluded, loadExcluded } = useAuthFilesOauth();
 
   const {
     prefixProxyEditor,

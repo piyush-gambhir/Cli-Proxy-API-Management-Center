@@ -1,12 +1,12 @@
-
-
-
-
-
-
-
-
-
+/**
+ * 混合提供商批量额度加载（原 useQuotaLoader 的跨分区泛化）。
+ *
+ * 保留的三道守卫与旧实现逐一对应：
+ * - loadingRef：并发批量加载去重；
+ * - requestIdRef：被超越的响应直接丢弃；
+ * - cacheGeneration：断线重连后过期请求不得写入新会话缓存。
+ * 提交按 provider 分组进行 —— 快的提供商先落地，不等慢的。
+ */
 
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,14 +18,10 @@ import { QUOTA_ADAPTERS, getQuotaSetter, type QuotaCardState } from '../provider
 import { enrichQuotaInBackground } from '../quotaEnrichment';
 import type { QuotaProviderType } from '../providers/types';
 
-interface BatchFetchResult {
+type BatchFetchResult = {
   name: string;
   cacheKey: string;
-  status: 'success' | 'error';
-  data?: unknown;
-  error?: string;
-  errorStatus?: number;
-}
+} & ({ status: 'success'; data: unknown } | { status: 'error'; errorState: QuotaCardState });
 
 export function useQuotaBatchLoader() {
   const { t } = useTranslation();
@@ -77,8 +73,7 @@ export function useQuotaBatchLoader() {
                     name: file.name,
                     cacheKey,
                     status: 'error',
-                    error: message,
-                    errorStatus: getStatusFromError(err),
+                    errorState: adapter.buildErrorState(message, getStatusFromError(err), err),
                   };
                 }
               })
@@ -96,10 +91,7 @@ export function useQuotaBatchLoader() {
                     nextState[result.cacheKey] =
                       result.status === 'success'
                         ? adapter.buildSuccessState(result.data)
-                        : adapter.buildErrorState(
-                            result.error || t('common.unknown_error'),
-                            result.errorStatus
-                          );
+                        : result.errorState;
                     committedStates.set(result.cacheKey, nextState[result.cacheKey]);
                   },
                   result.name

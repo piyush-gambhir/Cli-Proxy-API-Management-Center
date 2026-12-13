@@ -19,7 +19,7 @@ const write = (patch: Persisted) => {
   try {
     window.localStorage.setItem(KEY, JSON.stringify({ ...read(), ...patch }));
   } catch {
-
+    // Storage can be full or blocked; the setting then lasts for this page only.
   }
 };
 

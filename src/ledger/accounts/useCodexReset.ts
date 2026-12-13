@@ -11,9 +11,10 @@ import {
   commitIfQuotaCacheCurrent,
   useNotificationStore,
 } from '@/stores';
-import { getQuotaSetter, type QuotaAdapter } from '@/features/quota/providers';
-import type { AuthFileItem } from '@/types';
+import { getQuotaMap, getQuotaSetter, type QuotaAdapter } from '@/features/quota/providers';
+import type { AuthFileItem, CodexQuotaState } from '@/types';
 import { getQuotaCacheKey } from '@/utils/quota/identity';
+import { selectableResetCredits } from '@/utils/quota/resetCredits';
 
 export function useCodexReset(name: string) {
   const { t } = useTranslation();
@@ -25,15 +26,27 @@ export function useCodexReset(name: string) {
       const resetQuota = adapter.resetQuota;
       if (!resetQuota || busy) return false;
       const cacheKey = getQuotaCacheKey(file);
+      // Redeem the credit that expires first, the same default upstream's picker selects.
+      const quota = getQuotaMap(adapter)[cacheKey] as CodexQuotaState | undefined;
+      const credit = selectableResetCredits(quota?.rateLimitResetCredits ?? [])[0];
+      if (!credit) {
+        showNotification(t('codex_quota.reset_credit_unavailable'), 'warning');
+        return false;
+      }
       const cacheGeneration = captureQuotaCacheGeneration(file.name);
       const setQuota = getQuotaSetter(adapter);
       setBusy(true);
       try {
-        const data = await resetQuota(file, t);
+        const state = await resetQuota(file, t, credit.id);
         commitIfQuotaCacheCurrent(cacheGeneration, () => {
-          setQuota((prev) => ({ ...prev, [cacheKey]: adapter.buildSuccessState(data) }));
-          showNotification(t('codex_quota.reset_success', { name }), 'success');
+          setQuota((prev) => ({ ...prev, [cacheKey]: state }));
+          if (state.status === 'error') {
+            showNotification(state.error ?? t('common.unknown_error'), 'warning');
+          } else {
+            showNotification(t('codex_quota.reset_success', { name }), 'success');
+          }
         });
+        if (state.status === 'error') return false;
         return true;
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : t('common.unknown_error');

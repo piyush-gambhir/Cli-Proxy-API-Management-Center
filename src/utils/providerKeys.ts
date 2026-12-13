@@ -1,4 +1,4 @@
-const OAUTH_PROVIDER_ALIASES: Record<string, string> = {
+const PROVIDER_KEY_ALIASES: Record<string, string> = {
   'anti-gravity': 'antigravity',
   grok: 'xai',
   muse: 'meta',
@@ -10,7 +10,7 @@ const MANAGEMENT_OAUTH_PROVIDER_PATTERN = /^[a-z0-9-]+$/;
 
 export const normalizeOAuthProviderKey = (value: string): string => {
   const key = value.trim().toLowerCase().replace(/_/g, '-');
-  return OAUTH_PROVIDER_ALIASES[key] ?? key;
+  return PROVIDER_KEY_ALIASES[key] ?? key;
 };
 
 export const normalizeManagementOAuthProviderKey = (value: string): string => {

@@ -1,18 +1,18 @@
 @use '../../styles/mixins' as *;
 
+/* ============================================================
+ * Routing board: a vertical ladder of priority tiers on a rail,
+ * with the gateway policy beside it.
+ * ============================================================ */
 
-
-
-
-
-
+// One vertical axis: the rail runs through the centre of every tier index.
 $tier-pad: 16px;
 $index-size: 22px;
-$rail-x: $tier-pad + 1px + 11px;
+$rail-x: $tier-pad + 1px + 11px; // tier border + padding + half the index
 $policy-width: 300px;
 $layout-gap: 24px;
-$layout-stack: 1100px;
-$label-x: $tier-pad + 1px + $index-size + 10px;
+$layout-stack: 1100px; // below this the policy panel stacks under the board
+$label-x: $tier-pad + 1px + $index-size + 10px; // where tier names begin
 
 .page {
   display: flex;
@@ -20,13 +20,13 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   gap: 20px;
   width: 100%;
   min-width: 0;
-
+  /* While the floating save bar is up, leave room to scroll the last row above it. */
   padding-bottom: calc(
     var(--routing-action-bar-height, 0px) + 16px + env(safe-area-inset-bottom, 0px)
   );
 }
 
-
+/* ---------- header ---------- */
 
 .header {
   display: flex;
@@ -45,7 +45,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   color: var(--text-primary);
 }
 
-
+/* ---------- layout ---------- */
 
 .layout {
   display: grid;
@@ -71,20 +71,6 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   gap: 16px;
 }
 
-.footnote {
-  text-wrap: pretty;
-  max-width: 72ch;
-  margin: 0;
-  padding-left: $label-x;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--text-tertiary);
-
-  @include mobile {
-    padding-left: 0;
-  }
-}
-
 .srOnly {
   position: absolute;
   width: 1px;
@@ -97,7 +83,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   border: 0;
 }
 
-
+/* ---------- ladder ---------- */
 
 .ladder {
   display: flex;
@@ -118,7 +104,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   padding-left: $label-x;
 }
 
-
+/* Pinned to the first line so the dot stays on the rail when the picker wraps below. */
 .entryDot,
 .exhaustedDot {
   position: absolute;
@@ -193,7 +179,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   color: var(--text-tertiary);
 }
 
-
+/* Gaps carry the rail between tiers and open into drop zones while dragging. */
 
 .gap {
   position: relative;
@@ -240,7 +226,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   color: var(--text-primary);
 }
 
-
+/* ---------- tier ---------- */
 
 .tier {
   position: relative;
@@ -309,7 +295,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   color: var(--amber-color);
 }
 
-
+/* State reads as a quiet status line on the right; its dot carries the color. */
 .tierState {
   display: inline-flex;
   align-items: center;
@@ -373,7 +359,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   color: var(--text-secondary);
 }
 
-
+/* Skipped tiers recede by outline, not opacity, so their (already dimmed) cards stay legible. */
 .tierSkipped {
   border-style: dashed;
   background: transparent;
@@ -393,7 +379,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   }
 }
 
-
+/* ---------- policy panel ---------- */
 
 .policy {
   position: sticky;
@@ -412,8 +398,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
 
 .policyHead {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
   padding-bottom: 18px;
 }
 
@@ -425,16 +410,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   color: var(--text-primary);
 }
 
-.policySubtitle,
-.policyHint {
-  margin: 0;
-  text-wrap: pretty;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-tertiary);
-}
-
-
+/* Sections are separated by hairlines instead of extra boxes. */
 .policySection,
 .policyRow {
   padding: 18px 0;
@@ -451,6 +427,11 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   gap: 12px;
 }
 
+.policyLabelRow {
+  display: flex;
+  align-items: center;
+}
+
 .policyLabel {
   margin: 0;
   font-size: 12px;
@@ -459,7 +440,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   color: var(--text-tertiary);
 }
 
-
+/* Vertical segmented control: a recessed track with one raised selection. */
 .strategyGroup {
   display: flex;
   flex-direction: column;
@@ -497,6 +478,17 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   }
 }
 
+/* InfoTip content (portalled): one line per strategy. */
+.strategyTips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.strategyTip {
+  display: block;
+}
+
 .strategyOptionActive {
   background: var(--floating-surface);
   box-shadow:
@@ -519,10 +511,10 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   gap: 16px;
 }
 
+/* Label + InfoTip on one line; the explanation lives in the tooltip. */
 .policyRowText {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: center;
   min-width: 0;
 }
 
@@ -573,7 +565,7 @@ $label-x: $tier-pad + 1px + $index-size + 10px;
   }
 }
 
-
+/* ---------- dialogs ---------- */
 
 .dialogHint {
   margin: 0 0 12px;

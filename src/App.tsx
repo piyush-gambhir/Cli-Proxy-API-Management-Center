@@ -7,12 +7,14 @@ import { ClassicRedirect } from '@/ledger/classicRedirect';
 import { ClassicEntry, LoginEntry } from '@/ledger/LandingRoutes';
 import { LedgerLayout } from '@/ledger/LedgerLayout';
 import { ProtectedRoute } from '@/router/ProtectedRoute';
-import { useLanguageStore, useThemeStore } from '@/stores';
+import { useLanguageStore, useNotificationStore, useThemeStore } from '@/stores';
 
 function RootShell() {
+  // Discard notification exit animations together with their session.
+  const sessionRevision = useNotificationStore((state) => state.sessionRevision);
   return (
     <>
-      <NotificationContainer />
+      <NotificationContainer key={sessionRevision} />
       <ConfirmationModal />
       <Outlet />
       <LoginRevealVeil />
@@ -20,8 +22,8 @@ function RootShell() {
   );
 }
 
-
-
+// DEV-only design previews: statically false in production builds, so the
+// branch and its dynamic import are dropped from the single-file bundle.
 const devPreviewRoutes = import.meta.env.DEV
   ? [
       {
@@ -40,8 +42,6 @@ const router = createHashRouter([
     element: <RootShell />,
     children: [
       ...devPreviewRoutes,
-
-
       { path: '/login', element: <LoginEntry /> },
       {
         path: '/ledger/*',
@@ -55,7 +55,7 @@ const router = createHashRouter([
         path: '/*',
         element: (
           <ProtectedRoute>
-            {                                                                                    }
+            {/* Classic paths open their Ledger equivalent when one exists. */}
             <ClassicRedirect>
               <ClassicEntry />
             </ClassicRedirect>
@@ -79,7 +79,7 @@ function App() {
   useEffect(() => {
     setLanguage(language);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, []); // 仅用于首屏同步 i18n 语言
 
   useEffect(() => {
     document.documentElement.lang = language;
