@@ -1,7 +1,7 @@
-
-
-
-
+/**
+ * 额度页纯逻辑：文件归类、tab 过滤、计数、分页。
+ * React-free —— 由 tests/quotaPageLogic.test.ts 直接消费。
+ */
 
 import type { AuthFileItem } from '@/types';
 import { ANTIGRAVITY_CONFIG } from './providers/antigravity/data';
@@ -9,6 +9,8 @@ import { CLAUDE_CONFIG } from './providers/claude/data';
 import { CODEX_CONFIG } from './providers/codex/data';
 import { DEVIN_CONFIG } from './providers/devin/data';
 import { KIMI_CONFIG } from './providers/kimi/data';
+import { COPILOT_CONFIG } from './providers/copilot/data';
+import { GOOGLE_ULTRA_CONFIG } from './providers/googleUltra/data';
 import { META_CONFIG } from './providers/meta/data';
 import { PLUGIN_CONFIG } from './providers/plugin/data';
 import { XAI_CONFIG } from './providers/xai/data';
@@ -21,6 +23,8 @@ const QUOTA_FILTER_MAP: Record<QuotaProviderType, (file: AuthFileItem) => boolea
   codex: CODEX_CONFIG.filterFn,
   devin: DEVIN_CONFIG.filterFn,
   kimi: KIMI_CONFIG.filterFn,
+  copilot: COPILOT_CONFIG.filterFn,
+  'google-ultra': GOOGLE_ULTRA_CONFIG.filterFn,
   meta: META_CONFIG.filterFn,
   plugin: PLUGIN_CONFIG.filterFn,
   xai: XAI_CONFIG.filterFn,
@@ -31,7 +35,7 @@ export interface QuotaFileEntry {
   type: QuotaProviderType;
 }
 
-
+/** A refresh-all intent belongs to the session that requested a successful list read. */
 export function canRefreshQuotaAfterList(
   requestedSession: number,
   currentSession: number,
@@ -49,10 +53,10 @@ export const resolveQuotaProviderType = (file: AuthFileItem): QuotaProviderType 
     ? 'plugin'
     : (QUOTA_TAB_ORDER.find((type) => QUOTA_FILTER_MAP[type](file)) ?? null);
 
-
-
-
-
+/**
+ * 把文件列表归类为额度条目：不支持额度或已停用的文件被过滤，
+ * 结果按 QUOTA_TAB_ORDER 分组排列（'全部' tab 的卡片顺序即由此决定）。
+ */
 export function classifyQuotaFiles(files: AuthFileItem[]): QuotaFileEntry[] {
   const groups = new Map<QuotaProviderType, QuotaFileEntry[]>(
     QUOTA_TAB_ORDER.map((type) => [type, []])
@@ -70,7 +74,7 @@ export function filterEntriesByTab(entries: QuotaFileEntry[], tab: QuotaTabId): 
   return entries.filter((entry) => entry.type === tab);
 }
 
-
+/** Search public account identifiers only; account may contain an API key. */
 export function filterEntriesBySearch(entries: QuotaFileEntry[], search: string): QuotaFileEntry[] {
   const query = search.trim().toLowerCase();
   if (!query) return entries;
@@ -81,22 +85,22 @@ export function filterEntriesBySearch(entries: QuotaFileEntry[], search: string)
   );
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+/**
+ * Order the grid by whichever credential recovers first.
+ *
+ * The instant is injected rather than read here: quota lives in the store and
+ * arrives asynchronously, and keeping this function store-free is what makes
+ * the ordering rules directly testable.
+ *
+ * Credentials with no instant — not loaded yet, failed, or reporting no
+ * upcoming reset — sink to the bottom rather than sorting as "now". They keep
+ * their incoming provider-grouped order, so the unloaded tail still reads like
+ * the default view instead of an arbitrary shuffle. Because loading is
+ * click-to-fetch, that tail is most of the list until the user asks for data.
+ *
+ * The original index is the final tiebreak, making stability an asserted
+ * property rather than an assumption about the engine's sort.
+ */
 export function sortQuotaEntries(
   entries: QuotaFileEntry[],
   mode: QuotaSortMode,
@@ -104,7 +108,7 @@ export function sortQuotaEntries(
 ): QuotaFileEntry[] {
   if (mode !== 'soonest') return [...entries];
 
-
+  // Decorate once — resolving pokes at provider-shaped state per entry.
   return entries
     .map((entry, index) => ({ entry, index, atMs: resolveNextRecoveryMs(entry) }))
     .sort((a, b) => {
@@ -139,7 +143,7 @@ export interface QuotaPagination<T> {
   totalPages: number;
 }
 
-
+/** 页码越界时收敛到有效区间（列表缩短后停留在最后一页而不是空页）。 */
 export function paginate<T>(items: T[], page: number, pageSize: number): QuotaPagination<T> {
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
   const currentPage = Math.min(Math.max(1, page), totalPages);

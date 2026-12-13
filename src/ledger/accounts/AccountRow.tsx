@@ -106,7 +106,7 @@ const writeStored = (key: string, value: string) => {
   try {
     localStorage.setItem(key, value);
   } catch {
-
+    // Storage can be full or blocked; the value then lives for this page only.
   }
 };
 
@@ -119,7 +119,7 @@ try {
     .filter((key) => key.startsWith('ledger.plan.'))
     .forEach((key) => localStorage.removeItem(key));
 } catch {
-
+  // Blocked storage has no stale plan labels to clear.
 }
 
 export function AccountRow(props: AccountRowProps) {

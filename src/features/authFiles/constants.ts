@@ -3,6 +3,7 @@ import iconAntigravity from '@/assets/icons/antigravity.svg';
 import iconClaude from '@/assets/icons/claude.svg';
 import iconCodex from '@/assets/icons/codex.svg';
 import iconMeta from '@/assets/icons/meta.svg';
+import iconCopilot from '@/assets/icons/copilot.svg';
 import iconDevin from '@/assets/icons/devin.svg';
 import iconDevinDark from '@/assets/icons/devin-dark.svg';
 import iconGemini from '@/assets/icons/gemini.svg';
@@ -17,6 +18,7 @@ import type { AuthFileItem, ResolvedTheme, ThemeColors } from '@/types';
 import { normalizeOAuthProviderKey } from '@/utils/providerKeys';
 import { parseTimestamp } from '@/utils/timestamp';
 import { TYPE_COLORS } from '@/utils/quota';
+import { fileNeedsRecoverySignIn } from './recoveryValue';
 
 export type { ResolvedTheme, ThemeColors, TypeColorSet } from '@/types';
 export type AuthFileModelItem = {
@@ -28,18 +30,13 @@ export type AuthFileModelItem = {
 export type AuthFileIconAsset = string | { light: string; dark: string };
 
 export type QuotaProviderType =
-  | 'antigravity'
-  | 'claude'
-  | 'codex'
-  | 'devin'
-  | 'kimi'
-  | 'meta'
-  | 'plugin'
-  | 'xai';
+  'antigravity' | 'claude' | 'copilot' | 'codex' | 'devin' | 'kimi' | 'meta' | 'google-ultra' | 'plugin' | 'xai';
 export type AuthFileQuotaFilter = string | null;
 export type OAuthConfigLoadError = 'loading' | 'unsupported' | 'load' | null;
 
 export const QUOTA_PROVIDER_TYPES = new Set<QuotaProviderType>([
+  'google-ultra',
+  'copilot',
   'meta',
   'antigravity',
   'claude',
@@ -52,9 +49,11 @@ export const QUOTA_PROVIDER_TYPES = new Set<QuotaProviderType>([
 
 export const OAUTH_PROVIDER_PRESETS = [
   'meta',
+  'copilot',
   'vertex',
   'aistudio',
   'antigravity',
+  'google-ultra',
   'xai',
   'claude',
   'codex',
@@ -73,23 +72,27 @@ export const FALSY_TEXT_VALUES = new Set(['false', '0', 'no', 'n', 'off']);
 export const AUTH_FILE_WEBSOCKET_PROVIDERS = new Set(['codex', 'xai']);
 export const AUTH_FILE_USING_API_PROVIDERS = new Set(['xai']);
 export const AUTH_FILE_MANUAL_REFRESH_PROVIDERS = new Set([
+  'copilot',
   'meta',
   'antigravity',
+  'google-ultra',
   'claude',
   'codex',
   'kimi',
   'xai',
 ]);
 
-
+// 标签类型颜色配置：权威版本在 @/utils/quota/constants.ts，此处仅转发
 export { TYPE_COLORS } from '@/utils/quota';
 
 export const AUTH_FILE_ICONS: Record<string, AuthFileIconAsset> = {
   antigravity: iconAntigravity,
   aistudio: iconGemini,
+  'google-ultra': iconGemini,
   claude: iconClaude,
   codex: iconCodex,
   meta: iconMeta,
+  copilot: iconCopilot,
   devin: { light: iconDevin, dark: iconDevinDark },
   gemini: iconGemini,
   xai: { light: iconGrok, dark: iconGrokDark },
@@ -131,7 +134,7 @@ export const getAuthFileStatusMessage = (file: AuthFileItem): string => {
   return String(raw).trim();
 };
 
-
+/** 这些 status_message 视为健康，不触发告警态。 */
 export const HEALTHY_AUTH_FILE_STATUS_MESSAGES = new Set([
   'ok',
   'healthy',
@@ -140,20 +143,25 @@ export const HEALTHY_AUTH_FILE_STATUS_MESSAGES = new Set([
   'available',
 ]);
 
-
+/** 是否存在非健康的 status_message（卡片告警态 / 谱条琥珀色共用判定）。 */
 export const hasAuthFileStatusWarning = (file: AuthFileItem): boolean => {
   const message = getAuthFileStatusMessage(file);
   return Boolean(message) && !HEALTHY_AUTH_FILE_STATUS_MESSAGES.has(message.toLowerCase());
 };
 
-
-
-
-
+/**
+ * 是否为需要用户处理的问题凭证。
+ * 主动停用是独立状态，不应进入“问题”筛选或“删除问题凭证”的批量操作。
+ */
 export const isProblemAuthFile = (file: AuthFileItem): boolean => {
   const status = typeof file.status === 'string' ? file.status.trim().toLowerCase() : '';
   if (file.disabled === true || status === 'disabled') return false;
-  return file.unavailable === true || status === 'error' || hasAuthFileStatusWarning(file);
+  return (
+    fileNeedsRecoverySignIn(file) ||
+    file.unavailable === true ||
+    status === 'error' ||
+    hasAuthFileStatusWarning(file)
+  );
 };
 
 export const getTypeLabel = (t: TFunction, type: string): string => {
@@ -180,8 +188,8 @@ export const getAuthFileIcon = (type: string, resolvedTheme: ResolvedTheme): str
       : iconEntry.light;
 };
 
-
-
+// 与 AI 提供商界面（PROVIDER_LOGOS 的 themeSurface）保持一致：
+// 这些提供商的图标底座颜色随主题切换（浅色主题黑底，深色主题白底）
 export const THEME_SURFACE_ICON_PROVIDERS = new Set(['kimi']);
 
 export const isThemeSurfaceIconProvider = (type: string): boolean =>
@@ -271,7 +279,7 @@ export const formatModified = (item: AuthFileItem): string => {
   return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
 };
 
-
+// 检查模型是否被 OAuth 排除
 export const isModelExcluded = (
   modelId: string,
   providerType: string,
@@ -281,7 +289,7 @@ export const isModelExcluded = (
   const excludedModels = excluded[providerKey] || excluded[providerType] || [];
   return excludedModels.some((pattern) => {
     if (pattern.includes('*')) {
-
+      // 支持通配符匹配：先转义正则特殊字符，再将 * 视为通配符
       const regexSafePattern = pattern
         .split('*')
         .map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))

@@ -341,7 +341,7 @@ export function RoutingScreen() {
                       ? t(
                           KNOWN_REASONS.has(reason)
                             ? `ledger.routing_reason_${reason}`
-                            : 'ledger.routing_reason_other'
+                            : 'ledger.routing_reason_unknown'
                         )
                       : null;
                 const canUp = preferPriority(group, member.key) !== null;

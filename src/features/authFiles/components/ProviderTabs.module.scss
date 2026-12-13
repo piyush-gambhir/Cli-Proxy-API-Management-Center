@@ -1,6 +1,6 @@
 @use '../../../styles/mixins' as *;
 
-
+/* 提供商过滤 tabs：安静的下划线式，品牌色只在图标 */
 
 .tabs {
   display: flex;
@@ -70,7 +70,7 @@
   font-weight: 650;
 
   &::after {
-    background: var(--text-primary);
+    background: var(--primary-color);
   }
 }
 

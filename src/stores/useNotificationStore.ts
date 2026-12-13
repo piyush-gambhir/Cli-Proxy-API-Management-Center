@@ -1,7 +1,7 @@
-
-
-
-
+/**
+ * 通知状态管理
+ * 替代原项目中的 showNotification 方法
+ */
 
 import { create } from 'zustand';
 import type { ReactNode } from 'react';
@@ -20,6 +20,8 @@ interface ConfirmationOptions {
 }
 
 interface NotificationState {
+  sessionRevision: number;
+  clearSession: () => void;
   notifications: Notification[];
   confirmation: {
     isOpen: boolean;
@@ -34,6 +36,13 @@ interface NotificationState {
 }
 
 export const useNotificationStore = create<NotificationState>((set) => ({
+  sessionRevision: 0,
+  clearSession: () =>
+    set((state) => ({
+      sessionRevision: state.sessionRevision + 1,
+      notifications: [],
+      confirmation: { isOpen: false, isLoading: false, options: null },
+    })),
   notifications: [],
   confirmation: {
     isOpen: false,
@@ -54,8 +63,8 @@ export const useNotificationStore = create<NotificationState>((set) => ({
       notifications: [...state.notifications, notification],
     }));
 
-
-
+    // NotificationContainer owns readable-time expiry and cleans up timers on unmount.
+    // Keeping timers out of the store allows hover/focus/hidden-tab pauses.
   },
 
   removeNotification: (id) => {
@@ -79,7 +88,7 @@ export const useNotificationStore = create<NotificationState>((set) => ({
       confirmation: {
         ...state.confirmation,
         isOpen: false,
-        options: null,
+        options: null, // Cleanup
       },
     }));
   },

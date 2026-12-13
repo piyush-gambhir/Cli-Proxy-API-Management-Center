@@ -33,6 +33,8 @@ import { deriveAuthFileIdentity } from '@/features/authFiles/identity';
 import { resolveAuthFileQuotaType } from '@/features/authFiles/logic';
 import type { AuthFileStatusBarData } from '@/features/authFiles/hooks/useAuthFilesStatusBarCache';
 import { AuthFileQuotaSection } from '@/features/authFiles/components/AuthFileQuotaSection';
+import { InfoTip } from '@/components/ui/Tooltip';
+import { needsRecoverySignIn, recoverySignInLabel } from '../recoveryValue';
 import { AuthFileCooldownSection } from './AuthFileCooldownSection';
 import { getSiwcBindingStatus, supportsSiwcBinding } from '@/features/oauth/siwcBinding';
 import { SiwcStatusBadge } from '@/features/oauth/components/SiwcStatusBadge';
@@ -50,8 +52,9 @@ export type AuthFileCardProps = {
   cooldownResetting: Record<string, boolean>;
   quotaFilterType: AuthFileQuotaFilter;
   statusBarCache: Map<string, AuthFileStatusBarData>;
-
+  /** One-time entrance delay; null/undefined disables entrance motion. */
   entranceDelayMs?: number | null;
+  onRecovery?: (file: AuthFileItem) => void;
   onShowModels: (file: AuthFileItem) => void;
   onDownload: (name: string) => void;
   onManualRefresh: (file: AuthFileItem) => void;
@@ -109,17 +112,22 @@ export function AuthFileCard(props: AuthFileCardProps) {
 
   const rawStatusMessage = getAuthFileStatusMessage(file);
   const hasStatusWarning = hasAuthFileStatusWarning(file);
+  // Only the backend's sign-in verdict earns a prompt. Its technical reason (the status
+  // message) moves into the prompt's tip instead of a second warning above it.
+  const needsSignIn = needsRecoverySignIn(file.recovery);
+  const signInLabel = needsSignIn ? recoverySignInLabel(t, file.recovery) : '';
+  const showStatusWarning = Boolean(rawStatusMessage && hasStatusWarning && !needsSignIn);
 
   const priorityValue = Number.isSafeInteger(file.priority) ? file.priority : undefined;
   const weightValue = Number.isSafeInteger(file.weight) ? file.weight : undefined;
   const noteValue = typeof file.note === 'string' ? file.note.trim() : '';
-
+  // Lead with account identity and use the file name as secondary text.
   const identity = deriveAuthFileIdentity(file);
   const siwcExpires = file.siwcExpiresAt
     ? formatDateTimeValue(file.siwcExpiresAt, i18n.language)
     : '';
 
-
+  // Capture the entrance delay once so subsequent updates do not interrupt it.
   const [mountEntranceDelayMs] = useState<number | null>(entranceDelayMs ?? null);
   const cardClasses = [
     styles.card,
@@ -182,10 +190,29 @@ export function AuthFileCard(props: AuthFileCardProps) {
         </p>
       )}
 
-      {rawStatusMessage && hasStatusWarning && (
+      {showStatusWarning && (
         <div className={styles.warning} title={rawStatusMessage}>
           <IconInfo className={styles.warningIcon} size={14} />
           <span>{rawStatusMessage}</span>
+        </div>
+      )}
+
+      {needsSignIn && (
+        <div className={styles.signIn}>
+          <span className={styles.signInStatus}>
+            <span className={styles.signInDot} aria-hidden="true" />
+            {signInLabel}
+          </span>
+          {rawStatusMessage && <InfoTip content={rawStatusMessage} label={signInLabel} />}
+          <button
+            type="button"
+            className={styles.signInAction}
+            disabled={disableControls || !props.onRecovery}
+            onClick={() => props.onRecovery?.(file)}
+            aria-haspopup="dialog"
+          >
+            {t('recovery.sign_in')}
+          </button>
         </div>
       )}
 
