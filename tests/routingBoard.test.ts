@@ -113,7 +113,7 @@ describe('routing board reading', () => {
     expect(compat?.modelSource).toEqual({ type: 'list', models: ['deepseek-v4'] });
     expect(byKey.get('cred:main.json')?.name).toBe('main@example.com');
     expect(byKey.get('cred:runtime')?.locked).toBe(true);
-
+    // Masked keys only: the raw key never reaches display fields.
     expect(JSON.stringify(members.map((member) => [member.name, member.detail]))).not.toContain(
       'sk-codex-aaaa'
     );
@@ -133,7 +133,7 @@ describe('arranging tiers', () => {
     const top = moveMember(tiers, 'cred:main.json', { kind: 'gap', index: 0 });
     expect(top[0].memberKeys).toEqual(['cred:main.json']);
     expect(top).toHaveLength(4);
-
+    // The lone member of the top tier cannot move above itself.
     expect(moveMember(tiers, 'key:codex:0:0', { kind: 'gap', index: 0 })).toEqual(tiers);
     expect(canStepMember(tiers, 'key:codex:0:0', 'up')).toBe(false);
     expect(stepMember(tiers, 'key:codex:0:0', 'down')[0].memberKeys).toContain('key:codex:0:0');
@@ -221,7 +221,7 @@ describe('arranging tiers', () => {
     draft.settings = { ...draft.settings, strategy: 'fill-first' };
     const plan = buildRoutingPlan(current, draft);
     expect(plan.priorities).toEqual({ 'cred:main.json': 30 });
-    expect(plan.weights).toEqual({ 'compat:0': [5, 2] });
+    expect(plan.weights).toEqual({ 'compat:0': { 0: 5 } });
     expect(plan.settings).toEqual({ strategy: 'fill-first' });
     expect(plan.priorities['cred:runtime']).toBeUndefined();
   });
@@ -254,9 +254,26 @@ describe('writing a plan', () => {
       undefined,
       4,
     ]);
-
+    // Untouched families are not sent; the source document is not mutated.
     expect(patch['api-keys'].claude).toBeUndefined();
     expect(RAW['api-keys'].codex[0].keys[1].priority).toBe(10);
+  });
+
+  test('clears only the edited compat slot against fresh weights and rejects a reordered key', () => {
+    const current = board();
+    const draft = draftFromBoard(current);
+    draft.weights['compat:0'][1] = null;
+    const plan = buildRoutingPlan(current, draft);
+    const latest = structuredClone(RAW);
+    const group = latest['api-keys']['openai-compatibility'][0];
+    group.keys[0].weight = 9;
+    expect(buildRoutingConfigPatch(latest, current, plan)).toEqual({
+      'api-keys': {
+        'openai-compatibility': [{ ...group, keys: [group.keys[0], { 'api-key': 'sk-or-2222' }] }],
+      },
+    });
+    group.keys.reverse();
+    expect(() => buildRoutingConfigPatch(latest, current, plan)).toThrow(RoutingConflictError);
   });
 
   test('refuses to write when a key moved since the board was read', () => {
@@ -267,6 +284,29 @@ describe('writing a plan', () => {
     const changed = structuredClone(RAW);
     changed['api-keys'].codex[0].keys.reverse();
     expect(() => buildRoutingConfigPatch(changed, current, plan)).toThrow(RoutingConflictError);
+  });
+
+  test('same native key at different endpoint paths cannot silently swap or become ambiguous', () => {
+    const group = (path: string) => ({
+      name: 'pool',
+      'base-url': `https://example.invalid/${path}`,
+      keys: [{ 'api-key': 'shared' }],
+    });
+    const raw = (...paths: string[]) => ({ 'api-keys': { codex: paths.map(group) } });
+    const patch = (before: string[], after: string[]) => {
+      const current = buildRoutingBoard(raw(...before), []);
+      const draft = draftFromBoard(current);
+      draft.weights['key:codex:0:0'] = [3];
+      return buildRoutingConfigPatch(raw(...after), current, buildRoutingPlan(current, draft));
+    };
+    expect(patch(['a', 'b'], ['a', 'b'])).toEqual({
+      'api-keys': {
+        codex: [{ ...group('a'), keys: [{ 'api-key': 'shared', weight: 3 }] }, group('b')],
+      },
+    });
+    expect(() => patch(['a', 'b'], ['b', 'a'])).toThrow(RoutingConflictError);
+    expect(() => patch(['a', 'b'], ['a', 'a'])).toThrow(RoutingConflictError);
+    expect(() => patch(['a', 'a'], ['a'])).toThrow(RoutingConflictError);
   });
 
   test('a settings-only plan touches no provider list', () => {
@@ -348,7 +388,7 @@ describe('route preview', () => {
     const current = board();
     const draft = draftFromBoard(current);
     const preview = resolveRoute(current, draft, catalog, 'deepseek-v4', 2_000);
-
+    // p20 only has a codex key without that model: skipped.
     expect(preview.tiers[0].state).toBe('skipped');
     expect(preview.tiers[1].state).toBe('active');
     const compat = preview.tiers[1].members.find((member) => member.key === 'compat:0');
@@ -364,11 +404,11 @@ describe('route preview', () => {
     const draft = draftFromBoard(current);
     draft.tiers = moveMember(draft.tiers, 'key:codex:0:0', { kind: 'tier', tierId: 'p0' });
     const preview = resolveRoute(current, draft, catalog, null, 0);
-
+    // p10: compat (1 + 2) and the codex key (3).
     expect(preview.tiers[0].members.map((member) => member.share)).toEqual([50, 50]);
     draft.settings = { ...draft.settings, strategy: 'round-robin' };
     const even = resolveRoute(current, draft, catalog, null, 0);
-
+    // Round-robin counts keys: compat has two, the codex key one.
     const shares = Object.fromEntries(
       even.tiers[0].members.map((member) => [member.key, member.share])
     );

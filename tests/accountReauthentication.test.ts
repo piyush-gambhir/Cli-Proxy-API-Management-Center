@@ -29,7 +29,7 @@ describe('account reauthentication', () => {
       url: 'https://example.invalid',
     });
     try {
-      await oauthApi.startAuth('anthropic', signal, { name: file.name });
+      await oauthApi.startAuth('anthropic', signal, { target: { name: file.name } });
       expect(get).toHaveBeenCalledWith('/oauth/auth-url', {
         params: { provider: 'claude', is_webui: true, target_auth_id: 'claude-custom.json' },
         signal,

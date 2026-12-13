@@ -1,11 +1,11 @@
-
-
-
-
-
-
-
-
+/**
+ * Routing board API.
+ *
+ * Normalizes the stored v8 configuration and the credential list into routing members, and
+ * serializes a routing plan back. There is no backend transaction across credentials and
+ * configuration: credentials are written one by one first (each can be retried on its own), then
+ * every config-side change goes out as a single `PATCH /config` built against a fresh document.
+ */
 
 import { apiClient } from './client';
 import { authFilesApi } from './authFiles';
@@ -26,10 +26,10 @@ import { isRecord } from '@/utils/helpers';
 
 const MODEL_REQUEST_CONCURRENCY = 4;
 
-
+/** CPA disables a config API key by excluding every model. */
 const DISABLE_ALL_MODELS_RULE = '*';
 
-
+/** Built-in model channel CPA registers for a config API key without its own model list. */
 const KEY_FAMILY_CHANNELS: Record<RoutingKeyFamily, string> = {
   gemini: 'gemini',
   interactions: 'gemini-interactions',
@@ -47,9 +47,9 @@ export class RoutingConflictError extends Error {
   }
 }
 
-
-
-
+/* ---------------------------------------------------------------------------------------------
+ * Reading
+ * ------------------------------------------------------------------------------------------- */
 
 const readInteger = (value: unknown): number | null => {
   if (typeof value === 'number' && Number.isInteger(value)) return value;
@@ -65,7 +65,7 @@ const readStringList = (value: unknown): string[] =>
 const readPath = (root: unknown, path: readonly string[]): unknown =>
   path.reduce<unknown>((value, key) => (isRecord(value) ? value[key] : undefined), root);
 
-
+/** Configured model entries are callable by their alias, or their name when no alias is set. */
 const readModelIds = (value: unknown): string[] => {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
@@ -99,7 +99,7 @@ export function normalizeRoutingStrategy(value: unknown): RoutingStrategy {
     return 'weighted-round-robin';
   }
   if (['fill-first', 'fillfirst', 'ff'].includes(text)) return 'fill-first';
-
+  // CPA runs an unrecognised strategy as round-robin.
   return 'round-robin';
 }
 
@@ -121,13 +121,39 @@ const readGroups = (raw: unknown, family: string): unknown[] => {
   return Array.isArray(groups) ? groups : [];
 };
 
+/** A position only identifies a native key when its group and key identity are unique. */
+function uniqueKeyIdentities(groups: readonly unknown[]): Map<unknown, string> {
+  const owners = new Map<string, Record<string, unknown>>();
+  const unique = new Map<unknown, string>();
+  for (const group of groups) {
+    if (!isRecord(group) || !Array.isArray(group.keys)) continue;
+    for (const key of group.keys) {
+      if (!isRecord(key)) continue;
+      const id = JSON.stringify([
+        readText(group.name),
+        readText(group['base-url']),
+        readText(key['api-key']),
+      ]);
+      const first = owners.get(id);
+      if (first) unique.delete(first);
+      else {
+        owners.set(id, key);
+        unique.set(key, id);
+      }
+    }
+  }
+  return unique;
+}
+
 function keyMembers(raw: unknown, family: RoutingKeyFamily): RoutingMember[] {
   const members: RoutingMember[] = [];
-  readGroups(raw, family).forEach((group, groupIndex) => {
+  const groups = readGroups(raw, family);
+  const identities = uniqueKeyIdentities(groups);
+  groups.forEach((group, groupIndex) => {
     if (!isRecord(group) || !Array.isArray(group.keys)) return;
     group.keys.forEach((key, keyIndex) => {
       if (!isRecord(key)) return;
-
+      // Group fields are shared; a non-null key field overrides them (as CPA expands v8 groups).
       const effective: Record<string, unknown> = { ...group };
       for (const [field, value] of Object.entries(key)) {
         if (value !== null) effective[field] = value;
@@ -157,7 +183,13 @@ function keyMembers(raw: unknown, family: RoutingKeyFamily): RoutingMember[] {
             : { type: 'channel', channel: KEY_FAMILY_CHANNELS[family] },
         unavailable: false,
         cooldowns: null,
-        location: { kind: 'apiKey', family, groupIndex, keyIndex, apiKey },
+        location: {
+          kind: 'apiKey',
+          family,
+          groupIndex,
+          keyIndex,
+          identity: identities.get(key) ?? null,
+        },
       });
     });
   });
@@ -183,7 +215,7 @@ function compatMembers(raw: unknown): RoutingMember[] {
         weight: readInteger(key.weight),
         label: maskApiKey(readText(key['api-key'])) || `#${index + 1}`,
       })),
-
+      // A keyless provider still schedules once.
       keyCount: Math.max(1, keys.length),
       disabled: group.disabled === true,
       locked: false,
@@ -192,7 +224,15 @@ function compatMembers(raw: unknown): RoutingMember[] {
       modelSource: models.length > 0 ? { type: 'list', models } : { type: 'none' },
       unavailable: false,
       cooldowns: null,
-      location: { kind: 'compat', groupIndex, name },
+      location: {
+        kind: 'compat',
+        groupIndex,
+        name,
+        keys: keys.map((key) => ({
+          apiKey: readText(key['api-key']),
+          proxyUrl: readText(key['proxy-url']),
+        })),
+      },
     });
   });
   return members;
@@ -207,8 +247,8 @@ const stripJsonExtension = (name: string): string =>
 function credentialMember(file: AuthFileItem): RoutingMember | null {
   const name = readText(file.name);
   if (!name) return null;
-
-
+  // Identity fallback matches the credential page: email, then project, then the file name.
+  // Never show account fields: API-key credentials may expose the key through them.
   const base = stripJsonExtension(name);
   const primary = readText(file.email) || readText(file.projectId) || base;
   return {
@@ -231,7 +271,7 @@ function credentialMember(file: AuthFileItem): RoutingMember | null {
   };
 }
 
-
+/** Every schedulable member of the stored configuration and the credential list. */
 export function buildRoutingBoard(raw: unknown, files: readonly AuthFileItem[]): RoutingBoard {
   return {
     members: [
@@ -244,9 +284,9 @@ export function buildRoutingBoard(raw: unknown, files: readonly AuthFileItem[]):
   };
 }
 
-
-
-
+/* ---------------------------------------------------------------------------------------------
+ * Writing
+ * ------------------------------------------------------------------------------------------- */
 
 export interface CredentialWrite {
   key: string;
@@ -259,7 +299,8 @@ export function credentialWrites(board: RoutingBoard, plan: RoutingPlan): Creden
     if (member.location.kind !== 'credential') return [];
     const fields: CredentialWrite['fields'] = {};
     if (plan.priorities[member.key] !== undefined) fields.priority = plan.priorities[member.key];
-    if (plan.weights[member.key]) fields.weight = plan.weights[member.key][0] ?? null;
+    const weight = plan.weights[member.key]?.[0];
+    if (weight !== undefined) fields.weight = weight;
     return Object.keys(fields).length
       ? [{ key: member.key, name: member.location.name, fields }]
       : [];
@@ -268,7 +309,7 @@ export function credentialWrites(board: RoutingBoard, plan: RoutingPlan): Creden
 
 const cloneJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-
+/** Response metadata the backend injects on read and ignores on write. */
 const stripAuthIndex = (value: Record<string, unknown>) => {
   delete value.auth_index;
   delete value['auth-index'];
@@ -279,12 +320,12 @@ const setWeight = (key: Record<string, unknown>, weight: number | null) => {
   else key.weight = weight;
 };
 
-
-
-
-
-
-
+/**
+ * The single `PATCH /config` body for every config-side change, built against the latest
+ * document. The backend replaces lists whole, so each touched family is sent complete; a
+ * position whose key or provider name no longer matches is a conflict, not a guess.
+ * Returns null when nothing config-side changed.
+ */
 export function buildRoutingConfigPatch(
   latestRaw: unknown,
   board: RoutingBoard,
@@ -306,6 +347,7 @@ export function buildRoutingConfigPatch(
   if (Object.keys(routing).length) patch.routing = routing;
 
   const families = new Map<string, Record<string, unknown>[]>();
+  const identities = new Map<string, Map<unknown, string>>();
   const familyGroups = (family: string): Record<string, unknown>[] => {
     let groups = families.get(family);
     if (!groups) {
@@ -323,15 +365,19 @@ export function buildRoutingConfigPatch(
     if (priority === undefined && !weights) continue;
     const location = member.location;
     if (location.kind === 'apiKey') {
-      const group = familyGroups(location.family)[location.groupIndex];
+      const groups = familyGroups(location.family);
+      if (!identities.has(location.family)) {
+        identities.set(location.family, uniqueKeyIdentities(groups));
+      }
+      const group = groups[location.groupIndex];
       const keys = isRecord(group) && Array.isArray(group.keys) ? group.keys : null;
       const key = keys?.[location.keyIndex];
-      if (!isRecord(key) || readText(key['api-key']) !== location.apiKey) {
+      if (!isRecord(key) || identities.get(location.family)?.get(key) !== location.identity) {
         throw new RoutingConflictError();
       }
-
+      // A key-level priority overrides the group's shared one for this key only.
       if (priority !== undefined) key.priority = priority;
-      if (weights) setWeight(key, weights[0] ?? null);
+      if (weights?.[0] !== undefined) setWeight(key, weights[0]);
     } else if (location.kind === 'compat') {
       const group = familyGroups(ROUTING_COMPAT_FAMILY)[location.groupIndex];
       if (!isRecord(group) || readText(group.name) !== location.name) {
@@ -340,8 +386,19 @@ export function buildRoutingConfigPatch(
       if (priority !== undefined) group.priority = priority;
       if (weights) {
         const keys = (Array.isArray(group.keys) ? group.keys : []).filter(isRecord);
-        if (keys.length !== member.weights.length) throw new RoutingConflictError();
-        keys.forEach((key, index) => setWeight(key, weights[index] ?? null));
+        for (const [index, weight] of Object.entries(weights)) {
+          const key = keys[Number(index)];
+          const original = location.keys[Number(index)];
+          if (
+            !key ||
+            !original ||
+            readText(key['api-key']) !== original.apiKey ||
+            readText(key['proxy-url']) !== original.proxyUrl
+          ) {
+            throw new RoutingConflictError();
+          }
+          if (weight !== undefined) setWeight(key, weight);
+        }
       }
     }
   }
@@ -361,16 +418,16 @@ export function buildRoutingConfigPatch(
   return Object.keys(patch).length ? patch : null;
 }
 
-
-
-
+/* ---------------------------------------------------------------------------------------------
+ * Requests
+ * ------------------------------------------------------------------------------------------- */
 
 export interface RoutingApplyResult {
-
+  /** Member keys (and 'settings') whose changes were written. */
   applied: string[];
-
+  /** The first write that failed: a member key, or 'config' for the configuration patch. */
   failed: { key: string; error: unknown } | null;
-
+  /** Writes skipped because an earlier one failed. */
   notAttempted: string[];
 }
 
@@ -384,9 +441,11 @@ async function forEachWithConcurrency<T>(
   task: (item: string) => Promise<T>,
   onResult: (item: string, result: T | null) => void
 ): Promise<void> {
+  const revision = apiClient.getConnectionRevision();
+  const isCurrent = () => revision === apiClient.getConnectionRevision();
   let next = 0;
   const worker = async () => {
-    while (next < items.length) {
+    while (next < items.length && isCurrent()) {
       const item = items[next];
       next += 1;
       let result: T | null;
@@ -395,7 +454,7 @@ async function forEachWithConcurrency<T>(
       } catch {
         result = null;
       }
-      onResult(item, result);
+      if (isCurrent()) onResult(item, result);
     }
   };
   await Promise.all(
@@ -404,16 +463,16 @@ async function forEachWithConcurrency<T>(
 }
 
 export const routingApi = {
-
+  /** The stored v8 configuration document, unnormalized. */
   getRawConfig: () => apiClient.get<unknown>('/config'),
 
-
+  /** The credentials the board shows next to the stored configuration. */
   async listCredentials(): Promise<AuthFileItem[]> {
     const response = await authFilesApi.list();
     return Array.isArray(response.files) ? response.files : [];
   },
 
-
+  /** Built-in model ids per channel; a channel that cannot be read reports null. */
   loadChannelModels: (
     channels: readonly string[],
     onResult: (channel: string, models: string[] | null) => void
@@ -424,7 +483,7 @@ export const routingApi = {
       onResult
     ),
 
-
+  /** Live registry model ids per credential; a credential that cannot be read reports null. */
   loadCredentialModels: (
     names: readonly string[],
     onResult: (name: string, models: string[] | null) => void
@@ -467,10 +526,15 @@ export const routingApi = {
     if (configTargets.length === 0) return result;
     try {
       assertConnection();
-      const latest = await routingApi.getRawConfig();
+      const client = apiClient.captureConnection();
+      const { data: latest, headers } = await client.getRaw('/config');
       assertConnection();
       const patch = buildRoutingConfigPatch(latest, board, plan);
-      if (patch) await apiClient.patch('/config', patch);
+      if (patch) {
+        const etag: unknown = headers.etag;
+        if (typeof etag !== 'string' || !etag.trim()) throw new RoutingConflictError();
+        await client.patch('/config', patch, { headers: { 'If-Match': etag } });
+      }
       result.applied.push(...configTargets);
     } catch (error) {
       result.failed = { key: 'config', error };

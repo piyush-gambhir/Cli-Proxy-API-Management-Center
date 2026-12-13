@@ -1,29 +1,37 @@
-import { isMap as isYamlMap, parseDocument } from 'yaml';
+import { isMap as isYamlMap, isSeq, parseDocument, visit } from 'yaml';
+import {
+  sourceStringList,
+  oauthRulesPath,
+  rebindModelsPath,
+  parseConfigDocument,
+  serializeConfigHead,
+  splitConfigStream,
+} from './configYaml';
 import { apiClient } from './client';
 
 export interface ConfigPatchPlan {
   patch: Record<string, unknown>;
   deletions: string[][];
-
+  /** Explicit empty maps require PUT at that map, since DELETE prunes empty ancestors. */
   emptyMaps?: string[][];
 }
 
 const isMap = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-
+// Null-prototype records preserve literal keys such as __proto__ and constructor.
 const hasOwn = (value: object, key: string): boolean =>
   Object.prototype.hasOwnProperty.call(value, key);
 
 const record = (): Record<string, unknown> => Object.create(null);
 
 function parseConfig(source: string): Record<string, unknown> {
-  const doc = parseDocument(source, { intAsBigInt: true });
+  const doc = parseDocument(splitConfigStream(source).first, { intAsBigInt: true });
   if (doc.errors.length || doc.warnings.length) {
     throw new Error(`Invalid configuration YAML: ${[...doc.errors, ...doc.warnings][0].message}`);
   }
   const active = new Set<object>();
-  function convert(value: unknown): unknown {
+  function convert(value: unknown, path: (string | number)[]): unknown {
     if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
     if (typeof value === 'bigint') {
       const number = Number(value);
@@ -36,12 +44,23 @@ function parseConfig(source: string): Record<string, unknown> {
     }
     active.add(value);
     try {
-      if (Array.isArray(value)) return value.map(convert);
+      if (Array.isArray(value)) {
+        const oauthTerms =
+          path.length === 5 &&
+          path[0] === oauthRulesPath[0] &&
+          path[1] === oauthRulesPath[1] &&
+          typeof path[3] === 'number' &&
+          (path[4] === 'match' || path[4] === 'match-regexr');
+        const models = path.length === 2 && rebindModelsPath.every((key, i) => path[i] === key);
+        return (oauthTerms || models ? sourceStringList(doc, path, value) : value).map((item, i) =>
+          convert(item, [...path, i])
+        );
+      }
       if (value instanceof Map) {
         const result = record();
         for (const [key, child] of value) {
           if (typeof key !== 'string') throw new Error('Configuration map keys must be strings');
-          result[key] = convert(child);
+          result[key] = convert(child, [...path, key]);
         }
         return result;
       }
@@ -50,7 +69,7 @@ function parseConfig(source: string): Record<string, unknown> {
       active.delete(value);
     }
   }
-  const result = convert(doc.toJS({ mapAsMap: true, maxAliasCount: 100 }));
+  const result = convert(doc.toJS({ mapAsMap: true, maxAliasCount: 100 }), []);
   if (!isMap(result)) throw new Error('Configuration root must be a map');
   return result;
 }
@@ -70,8 +89,8 @@ function equal(a: unknown, b: unknown): boolean {
 }
 
 function fieldUrl(path: string[]): string {
-
-
+  // Gin splits decoded paths on '/'; encoding a slash cannot make it a literal key.
+  // Dot segments are normalized by URL clients before the request reaches the server.
   if (
     !path.length ||
     path.some(
@@ -111,7 +130,7 @@ export function buildConfigPatch(beforeYaml: string, afterYaml: string): ConfigP
       if (hasOwn(old, key) && equal(old[key], next[key])) continue;
       if (hasOwn(old, key) && isMap(old[key]) && isMap(next[key])) {
         if (Object.keys(next[key]).length === 0) {
-
+          // This is an intentional reset of the entire map, not deletion of the map.
           const target = [...path, key];
           fieldUrl(target);
           emptyMaps.push(target);
@@ -126,17 +145,52 @@ export function buildConfigPatch(beforeYaml: string, afterYaml: string): ConfigP
     return patch;
   }
   const patch = diff(before, after, []);
+  assertSensitiveWordCommentsPreserved(patch, afterYaml);
   return { patch, deletions, ...(emptyMaps.length ? { emptyMaps } : {}) };
 }
 
 export class ConfigDraftConflictError extends Error {
-  constructor(readonly path: readonly string[]) {
-    super(`Configuration list changed concurrently: ${path.join('.')}`);
+  constructor(
+    readonly path: readonly string[],
+    readonly reason:
+      | 'concurrent_list_conflict'
+      | 'unsafe_yaml_structure'
+      | 'sensitive_word_comments' = 'concurrent_list_conflict'
+  ) {
+    super(
+      reason === 'concurrent_list_conflict'
+        ? `Configuration list changed concurrently: ${path.join('.')}`
+        : reason === 'sensitive_word_comments'
+          ? `Saving this list as JSON would discard YAML comments: ${path.join('.')}`
+          : `Cannot safely edit YAML structure: ${path.join('.')}`
+    );
     this.name = 'ConfigDraftConflictError';
   }
 }
 
+/** A v8 JSON PATCH replaces the entire sequence. Only block comments that the draft retains. */
+function assertSensitiveWordCommentsPreserved(patch: Record<string, unknown>, yaml: string) {
+  const providers = isMap(patch.oauth) ? patch.oauth.providers : undefined;
+  if (!isMap(providers)) return;
+  let doc: ReturnType<typeof parseDocument> | undefined;
+  for (const provider of ['antigravity', 'devin']) {
+    const changes = providers[provider];
+    if (!isMap(changes) || !Array.isArray(changes['sensitive-words'])) continue;
+    const path = ['oauth', 'providers', provider, 'sensitive-words'];
+    doc ??= parseDocument(splitConfigStream(yaml).first);
+    const seq = doc.getIn(path, true);
+    if (!isSeq(seq)) continue;
+    visit(seq, {
+      Node: (_, node) => {
+        if (node.comment != null || node.commentBefore != null) {
+          throw new ConfigDraftConflictError(path, 'sensitive_word_comments');
+        }
+      },
+    });
+  }
+}
 
+/** Lists have no stable backend IDs: refuse an ambiguous three-way replacement. */
 export function assertConfigListsUnchanged(
   beforeYaml: string,
   draftYaml: string,
@@ -180,16 +234,17 @@ export function assertConfigListsUnchanged(
   }
 }
 
-
+/** Replay the confirmed wire-level intent, not positional editor IDs, after a partial save. */
 export function rebaseConfigDraft(
   beforeYaml: string,
   draftYaml: string,
   latestYaml: string
 ): string {
   const plan = buildConfigPatch(beforeYaml, draftYaml);
-
+  // Validate readback and reject ambiguous list mutations before advancing the baseline.
   assertConfigListsUnchanged(beforeYaml, draftYaml, latestYaml);
-  const doc = parseDocument(latestYaml);
+  const { first, tail } = splitConfigStream(latestYaml);
+  const doc = parseConfigDocument(first);
 
   const ensureParents = (path: string[]) => {
     for (let length = 1; length < path.length; length += 1) {
@@ -217,7 +272,7 @@ export function rebaseConfigDraft(
   for (const path of plan.deletions) {
     if (!doc.hasIn(path)) continue;
     doc.deleteIn(path);
-
+    // Match the backend's empty-ancestor pruning, without deleting concurrent siblings.
     for (let length = path.length - 1; length > 0; length -= 1) {
       const parent = path.slice(0, length);
       const node = doc.getIn(parent, true);
@@ -225,7 +280,7 @@ export function rebaseConfigDraft(
       doc.deleteIn(parent);
     }
   }
-  return doc.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 });
+  return serializeConfigHead(doc, first) + tail;
 }
 
 export function hasConfigPatchChanges(plan: ConfigPatchPlan): boolean {
@@ -245,7 +300,7 @@ export async function applyConfigPatch(
       throw new Error('Connection changed while saving configuration');
     }
   };
-
+  // Validate every path before performing any mutations, including for caller-built plans.
   const urls = plan.deletions.map(fieldUrl);
   const emptyMapUrls = (plan.emptyMaps ?? []).map(fieldUrl);
   checkConnection();

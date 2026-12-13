@@ -12,9 +12,16 @@ import ru from '@/i18n/locales/ru.json';
 import ko from '@/i18n/locales/ko.json';
 import vi from '@/i18n/locales/vi.json';
 import { OAuthPage } from '@/features/oauth/OAuthPage';
+import {
+  OAuthFlowDialog,
+  type OAuthFlowDialogProps,
+} from '@/features/oauth/components/OAuthFlowDialog';
+import { VertexImportDialog } from '@/features/oauth/components/VertexImportDialog';
+import type { ProviderFlowState } from '@/features/oauth/hooks/useOAuthFlows';
 import { resolveCallbackUrl, XAI_CALLBACK_URL } from '@/features/oauth/callbackUrl';
 import { resolveFlowView, splitAuthUrl } from '@/features/oauth/flowView';
 import { buildPluginOAuthProviderCards, OAUTH_PROVIDERS } from '@/features/oauth/providers';
+import { getTypeColor } from '@/features/authFiles/constants';
 import {
   KIMI_CHINESE_AFFILIATE_URL,
   KIMI_INTERNATIONAL_AFFILIATE_URL,
@@ -24,14 +31,17 @@ import type { PluginListEntry } from '@/types';
 describe('OAuth dialog view resolution', () => {
   test('maps every flow state to exactly one view', () => {
     expect(resolveFlowView({})).toBe('idle');
-
+    // 正在生成链接：已进入步骤视图（骨架占位）
     expect(resolveFlowView({ status: 'waiting' })).toBe('flow');
     expect(resolveFlowView({ status: 'waiting', url: 'https://a.test' })).toBe('flow');
     expect(resolveFlowView({ status: 'success' })).toBe('success');
-
+    // 轮询网络失败但链接仍在：留在步骤视图，手动回调仍可恢复
     expect(resolveFlowView({ status: 'error', url: 'https://a.test' })).toBe('flow');
-
+    // 链接已失效（启动失败 / Devin 终态失败）：失败视图
     expect(resolveFlowView({ status: 'error', error: 'denied' })).toBe('failed');
+    // 缺必填配置：登录没有发起，引导去配置；重新开始后回到步骤视图
+    expect(resolveFlowView({ missingConfigField: 'googleUltraClientId' })).toBe('setup');
+    expect(resolveFlowView({ status: 'waiting', missingConfigField: undefined })).toBe('flow');
   });
 
   test('highlights the host of the authorization link', () => {
@@ -141,7 +151,7 @@ describe('OAuth provider gallery', () => {
       expect(markup).toContain('Vertex AI');
       expect(markup).toContain(i18n.t('siwc.bind'));
       expect(markup).not.toMatch(/auth_login\.|vertex_import\.|siwc\./);
-
+      // 每个磁贴都是打开对话框的按钮（提供商 + Vertex + SIWC 绑定）
       expect(markup.match(/aria-haspopup="dialog"/g)?.length).toBe(OAUTH_PROVIDERS.length + 2);
     });
   }
@@ -156,7 +166,7 @@ describe('OAuth provider gallery', () => {
         createElement(MemoryRouter, null, createElement(OAuthPage))
       )
     );
-
+    // 一张品牌卡（role=group），卡内两个站点登录入口 + 两个开放平台注册链接
     expect(markup.match(/role="group"/g)?.length).toBe(1);
     const card = markup.slice(markup.indexOf('role="group"'));
     expect(card).toContain('aria-label="Kimi 国内站"');
@@ -176,11 +186,9 @@ describe('OAuth provider gallery', () => {
         const name = messages[nameKey.replace('auth_login.', '')];
         const region = messages[provider.sponsor!.siteKey.replace('auth_login.', '')];
         expect(region).toBeTruthy();
-
+        // label-in-name：语音控制说出可见文字就能命中按钮
         expect(name.toLowerCase()).toContain(region.toLowerCase());
       }
-      expect(messages.sponsor_kimi_caption).toBeTruthy();
-      expect(messages.sponsor_sign_up).toBeTruthy();
     }
   });
 
@@ -190,7 +198,7 @@ describe('OAuth provider gallery', () => {
     const poolAnimationStart = styles.indexOf(".pool[data-pool='#{$name}']");
     expect(poolAnimationStart).toBeGreaterThanOrEqual(0);
     expect(reducedMotionStart).toBeGreaterThan(poolAnimationStart);
-
+    // 属性选择器与每个光池的动画规则保持同等优先级；仅 .pool 无法覆盖动画。
     expect(styles.slice(reducedMotionStart)).toMatch(
       /\.pool\[data-pool\]\s*,[^{}]*\{\s*animation:\s*none;/
     );
@@ -207,9 +215,148 @@ describe('OAuth provider gallery', () => {
       )
     );
     for (const url of [KIMI_CHINESE_AFFILIATE_URL, KIMI_INTERNATIONAL_AFFILIATE_URL]) {
-      expect(markup).toContain(
-        'href="' + url.replace(/&/g, '&amp;') + '" target="_blank" rel="noopener noreferrer"'
+      const escaped = url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '&amp;');
+      expect(markup).toMatch(
+        new RegExp(`href="${escaped}" target="_blank" rel="noopener noreferrer"`)
       );
     }
+  });
+});
+
+describe('OAuth dialog secondary text', () => {
+  const renderEn = async (element: ReturnType<typeof createElement>) => {
+    const i18n = createInstance();
+    await i18n.init({ lng: 'en', resources: { en: { translation: en } } });
+    return {
+      i18n,
+      markup: renderToStaticMarkup(createElement(I18nextProvider, { i18n }, element)),
+    };
+  };
+
+  const dialog = (providerId: string, state: ProviderFlowState, extra = {}) =>
+    createElement(OAuthFlowDialog, {
+      open: true,
+      providerId,
+      heading: { title: `${providerId} OAuth`, caption: 'Browser sign-in', icon: '' },
+      state,
+      text: (suffix: string) => `auth_login.${providerId}_${suffix}`,
+      supportsCallback: false,
+      onStart: () => {},
+      onCancel: () => {},
+      onCallbackChange: () => {},
+      onCallbackSubmit: () => {},
+      onViewAuthFiles: () => {},
+      onConfigure: () => {},
+      onClose: () => {},
+      ...extra,
+    } satisfies OAuthFlowDialogProps);
+
+  test('only providers with something non-obvious to say carry a sign-in note', () => {
+    const withNotes = OAUTH_PROVIDERS.filter((provider) => provider.signInNoteKey);
+    expect(withNotes.map((provider) => provider.id).sort()).toEqual(
+      ['antigravity', 'devin', 'kimi', 'kimi-ai'].sort()
+    );
+    const messages = en.auth_login as Record<string, string>;
+    for (const provider of withNotes) {
+      expect(messages[provider.signInNoteKey!.replace('auth_login.', '')]).toBeTruthy();
+    }
+  });
+
+  test('no longer opens with the provider sentence and puts the note behind the step title', async () => {
+    const waiting = { status: 'waiting' as const, url: 'https://accounts.example/authorize' };
+    const plain = await renderEn(dialog('codex', waiting));
+    // The dialog no longer renders `<provider>_oauth_hint` at all.
+    expect(plain.markup).not.toContain('oauth_hint');
+    expect(plain.markup).not.toContain('data-info-tip');
+
+    const note = en.auth_login.antigravity_oauth_hint;
+    const noted = await renderEn(dialog('antigravity', waiting, { signInNote: note }));
+    const title = en.auth_login.step_open_auth_page;
+    expect(noted.markup).toContain(`${title}</span><button type="button" data-info-tip=""`);
+    expect(noted.markup).toContain(
+      `aria-label="${noted.i18n.t('common.more_info_about', { label: title })}"`
+    );
+    // The note stays reachable to assistive tech through the InfoTip's hidden description.
+    expect(noted.markup).toMatch(/<span id="[^"]+" hidden="">[^<]*Google[^<]*<\/span>/);
+  });
+
+  test('keeps the sponsor sign-up link visible without the provider sentence', async () => {
+    const { markup } = await renderEn(
+      dialog('kimi', {}, { sponsor: { url: 'https://platform.example/', label: 'Sign Up Now' } })
+    );
+    expect(markup).toContain(en.auth_login.sign_up_prompt);
+    expect(markup).toContain('href="https://platform.example/"');
+    expect(markup).not.toContain('kimi_oauth_hint');
+  });
+
+  test('a provider missing required settings explains why and offers the way to configure it', async () => {
+    const { markup } = await renderEn(
+      dialog('google_ultra', { missingConfigField: 'googleUltraClientSecret' })
+    );
+    expect(markup).toContain(en.auth_login.config_required_title);
+    expect(markup).toContain('auth_login.google_ultra_config_required');
+    const buttons = markup.match(/<button\b[^>]*>(?:(?!<\/button>).)*<\/button>/g) ?? [];
+    const actions = buttons.filter((button) => !button.includes('modal-close'));
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toContain(en.auth_login.go_to_config);
+    // Nothing was started: no steps, no status bar, no "start login" button.
+    expect(markup).not.toContain(en.auth_login.step_open_auth_page);
+    expect(markup).not.toContain('auth_login.google_ultra_oauth_button');
+    expect(markup).not.toContain('role="status"');
+  });
+
+  test('the success view relies on its actions instead of a saved-credential sentence', async () => {
+    const { markup } = await renderEn(dialog('codex', { status: 'success' }));
+    expect(markup).toContain(en.auth_login.view_auth_files);
+    // Literal on purpose: `auth_login.success_saved_hint` is slated for removal from the locales.
+    expect(markup).not.toContain('manage it in Auth Files');
+  });
+
+  test('the Vertex import form drops its description and moves the file hint into an InfoTip', async () => {
+    const { markup } = await renderEn(
+      createElement(VertexImportDialog, {
+        open: true,
+        heading: { title: en.vertex_import.title, caption: en.vertex_import.file_label, icon: '' },
+        vertex: { location: '', loading: false },
+        onPickFile: () => {},
+        onLocationChange: () => {},
+        onImport: () => {},
+        onImportAnother: () => {},
+        onViewAuthFiles: () => {},
+        onClose: () => {},
+      })
+    );
+    // Literal on purpose: `vertex_import.description` is slated for removal from the locales.
+    expect(markup).not.toContain('vertex-import helper');
+    expect(markup).toContain(en.vertex_import.drop_hint);
+    // The file hint lives in one hidden element that describes both the drop zone and the InfoTip.
+    const hint = new RegExp(`<span id="([^"]+)" hidden="">${en.vertex_import.file_hint}</span>`);
+    const hintId = hint.exec(markup)?.[1];
+    expect(hintId).toBeTruthy();
+    expect(markup).toContain(
+      `data-info-tip="" aria-label="More information about ${en.vertex_import.file_label}" aria-describedby="${hintId}"`
+    );
+    expect(markup).toMatch(
+      new RegExp(
+        `aria-describedby="${hintId}"[^>]*>(?:(?!</button>).)*${en.vertex_import.drop_hint}`
+      )
+    );
+    // The region field keeps its explanation as the shared Input's InfoTip.
+    expect(markup).toContain(
+      `aria-label="More information about ${en.vertex_import.location_label}"`
+    );
+  });
+});
+
+describe('Google(SIWG) credential badge', () => {
+  test('has its own colors in both themes instead of the dashed unknown-type style', () => {
+    const light = getTypeColor('google-ultra', 'light');
+    const dark = getTypeColor('google-ultra', 'dark');
+    expect(light).not.toEqual(getTypeColor('not-a-provider', 'light'));
+    expect(dark).not.toEqual(getTypeColor('not-a-provider', 'dark'));
+    expect(light.border).toBeUndefined();
+    expect(dark).not.toEqual(light);
+    // Shares the Gemini icon, so the badge color is what tells the two apart.
+    expect(light).not.toEqual(getTypeColor('gemini', 'light'));
   });
 });

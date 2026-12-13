@@ -1,6 +1,7 @@
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconAlertTriangle, IconChevronDown, IconLoader2 } from '@/components/ui/icons';
+import { FieldLabel } from '@/components/ui/FieldLabel';
 import { ExcludedModelChipRow, ExcludedModelRuleChip } from './ExcludedModelRuleChip';
 import { ExcludedModelsPanel, type ExcludedModelCandidate } from './ExcludedModelsPanel';
 import {
@@ -9,6 +10,8 @@ import {
   matchedModelsByRule,
   normalizeExcludedRules,
   replaceCustomExcludedRules,
+  type RuleEditorDraft,
+  currentRuleEditorDraft,
   splitExcludedRules,
   summarizeExclusion,
   toggleExcludedRule,
@@ -19,11 +22,11 @@ export type { ExcludedModelCandidate };
 
 export type ExcludedModelsCatalogState = 'ready' | 'loading' | 'unavailable' | 'error';
 
-
+/** 派生 chip 的上限——超过这个数就只报总数，否则 chip 行会淹没整个字段。 */
 const DERIVED_CHIP_LIMIT = 8;
 
 export interface ExcludedModelsPickerProps {
-
+  /** 规范的规则列表。调用方内部存文本/Set 都行，在边界上适配一次即可。 */
   value: readonly string[];
   onChange: (next: string[]) => void;
 
@@ -31,14 +34,14 @@ export interface ExcludedModelsPickerProps {
   catalogState?: ExcludedModelsCatalogState;
   onRetryCatalog?: () => void;
 
-
+  /** 真实禁用（未连接 / 保存中）。**绝不要**因为目录为空就传 true。 */
   disabled?: boolean;
 
-
+  /** picker 不得读写、也不许用户输入的规则。provider 表单传 `['*']`。 */
   reservedRules?: readonly string[];
   reservedRuleMessage?: string;
 
-
+  /** 关掉通配符规则编辑器。 */
   showRuleEditor?: boolean;
 
   labelledBy?: string;
@@ -63,6 +66,7 @@ export function ExcludedModelsPicker({
   const panelId = `${baseId}-panel`;
   const listboxId = `${baseId}-listbox`;
   const [open, setOpen] = useState(false);
+  const [ruleDraft, setRuleDraft] = useState<RuleEditorDraft | null>(null);
   const [reservedHit, setReservedHit] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -71,15 +75,18 @@ export function ExcludedModelsPicker({
     [reservedRules]
   );
 
-
-
-
-
+  /**
+   * 保留规则在**入口**就被剥掉，因此 picker 内部从不见到它，也就不可能把它写回去。
+   * provider 表单的 `'*'`（= 已停用）由 disabled 开关独占，排除面无权触碰。
+   */
   const rules = useMemo(
     () =>
       normalizeExcludedRules(value).filter((rule) => !reservedKeys.has(rule.trim().toLowerCase())),
     [reservedKeys, value]
   );
+
+  const editing = currentRuleEditorDraft(ruleDraft, rules);
+  if (ruleDraft && !editing) setRuleDraft(null);
 
   const candidateIds = useMemo(() => candidates.map((c) => c.id), [candidates]);
   const stats = useMemo(() => summarizeExclusion(rules, candidateIds), [candidateIds, rules]);
@@ -90,15 +97,17 @@ export function ExcludedModelsPicker({
 
   const commit = useCallback(
     (next: readonly string[]) => {
-
-      onChange(next.filter((rule) => !reservedKeys.has(rule.trim().toLowerCase())));
+      // 出口再滤一次保留规则：纵深防御，规则编辑器里手打的 `*` 到不了调用方。
+      const published = next.filter((rule) => !reservedKeys.has(rule.trim().toLowerCase()));
+      onChange(published);
+      return published;
     },
     [onChange, reservedKeys]
   );
 
   const hasCatalog = catalogState === 'ready' && candidates.length > 0;
 
-
+  /** 通配符派生出的模型（排除掉已显式勾选的，那些走实线 chip）。 */
   const derivedModels = useMemo(() => {
     if (!hasCatalog) return [];
     const out: Array<{ id: string; rule: string }> = [];
@@ -119,15 +128,19 @@ export function ExcludedModelsPicker({
 
   const handleSelectAll = () => commit(normalizeExcludedRules([...rules, ...candidateIds]));
 
-
+  /** 只清精确勾选，通配符规则留给它自己的编辑器——否则一次点击会抹掉用户手写的规则。 */
   const handleClear = () => commit(customRules);
 
   const handleRuleEditorChange = (text: string) => {
     const typedReserved = text
       .split(/\r?\n/)
       .some((line) => reservedKeys.has(line.trim().toLowerCase()));
+    // Merge against the selection before typing, not exact matches from the previous keystroke.
+    const baseRules = editing?.baseRules ?? rules;
+    const baseCandidates = editing?.baseCandidates ?? candidateIds;
+    const published = commit(replaceCustomExcludedRules(baseRules, baseCandidates, text));
+    setRuleDraft({ text, baseRules, baseCandidates, published });
     setReservedHit(typedReserved);
-    commit(replaceCustomExcludedRules(rules, candidateIds, text));
   };
 
   const dismissPanel = useCallback(() => {
@@ -144,7 +157,7 @@ export function ExcludedModelsPicker({
         available: stats.available,
       });
     }
-
+    // 无目录：只能诚实地报规则条数，不能假装知道「还剩几个可用」。
     if (rules.length === 0) return t('excluded_models.trigger_empty');
     return t('excluded_models.trigger_summary_rules', { n: rules.length });
   };
@@ -274,13 +287,21 @@ export function ExcludedModelsPicker({
 
       {showRuleEditor ? (
         <div className={styles.ruleEditor}>
-          <label className={styles.ruleLabel} htmlFor={`${baseId}-rules`}>
-            {t('excluded_models.rules_label')}
-          </label>
+          {/* 通配语义（* 与大小写）收进提示；textarea 仍由说明副本描述。 */}
+          <FieldLabel
+            htmlFor={`${baseId}-rules`}
+            label={t('excluded_models.rules_label')}
+            hint={t('excluded_models.rules_hint')}
+            hintId={`${baseId}-rules-hint`}
+            className={styles.ruleLabelRow}
+            labelClassName={styles.ruleLabel}
+          />
           <textarea
             id={`${baseId}-rules`}
             className="input"
-            value={formatExcludedRulesText(customRules)}
+            aria-describedby={`${baseId}-rules-hint`}
+            value={editing?.text ?? formatExcludedRulesText(customRules)}
+            onBlur={() => setRuleDraft(null)}
             placeholder={t('excluded_models.rules_placeholder')}
             rows={3}
             disabled={disabled}
@@ -310,8 +331,6 @@ export function ExcludedModelsPicker({
               ))}
             </ul>
           ) : null}
-
-          <p className="hint">{t('excluded_models.rules_hint')}</p>
         </div>
       ) : null}
     </div>

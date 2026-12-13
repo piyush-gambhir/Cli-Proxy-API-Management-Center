@@ -16,7 +16,7 @@ export type UseAuthFilesModelsResult = {
   modelsError: ModelsError;
   showModels: (item: AuthFileItem) => Promise<void>;
   closeModelsModal: () => void;
-
+  /** 文件集变更后失效缓存；不传 names 则全部清空。 */
   invalidateModels: (names?: string[]) => void;
 };
 
@@ -95,14 +95,10 @@ export function useAuthFilesModels(): UseAuthFilesModelsResult {
         }
       } catch (err) {
         if (!isRequestCurrent() || !isCacheCurrent()) return;
-        const errorMessage = err instanceof Error ? err.message : '';
-        if (
-          errorMessage.includes('404') ||
-          errorMessage.includes('not found') ||
-          errorMessage.includes('Not Found')
-        ) {
+        if (typeof err === 'object' && err !== null && 'status' in err && err.status === 404) {
           setModelsError('unsupported');
         } else {
+          const errorMessage = err instanceof Error ? err.message : '';
           showNotification(`${t('notification.load_failed')}: ${errorMessage}`, 'error');
         }
       } finally {

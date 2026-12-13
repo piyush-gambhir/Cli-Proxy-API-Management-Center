@@ -6,14 +6,14 @@ export interface AuthFileModelItem {
 }
 
 export interface SourceNode {
-  id: string;
+  id: string; // unique: provider::name
   provider: string;
   name: string;
-  aliases: { alias: string; fork: boolean }[];
+  aliases: { alias: string; fork: boolean }[]; // all aliases this source maps to
 }
 
 export interface AliasNode {
-  id: string;
+  id: string; // alias
   alias: string;
   sources: SourceNode[];
 }

@@ -1,39 +1,41 @@
-
-
-
-
-
-
-
-
-
+// Search index for the visual config editor's global "jump to field" search.
+//
+// IMPORTANT: this index is maintained by hand and is NOT what drives field
+// rendering — it only powers search. When you add, remove, or move a field in
+// components/sections/*.tsx (or fields/sharedFields.tsx), update the matching
+// entry here, wrap the field's JSX in <FieldAnchor fieldId="..."> with the same
+// `fieldId`, and map it in constants.ts FIELD_VALUE_KEYS.
+// tests/configFieldParity.test.ts enforces the three-way parity — a missing or
+// extra entry anywhere fails CI.
 
 export type VisualSectionId =
   'connectivity' | 'network' | 'logging' | 'streaming' | 'advanced' | 'payload';
 
 export interface ConfigFieldSearchEntry {
-
+  /** Stable anchor id; matches FieldAnchor's `fieldId` and the rendered DOM id. */
   fieldId: string;
   sectionId: VisualSectionId;
-
+  /** i18n key resolved with t() at search time so matching follows the active language. */
   labelKey: string;
-
-
+  /** Optional secondary i18n key shown next to the label to disambiguate duplicates
+   *  (e.g. Claude vs Codex "User-Agent"). Also searchable. */
   qualifierKey?: string;
-
+  /** Optional hint i18n key — searchable but not shown in results. Only for explanations the
+   *  field still renders (inline or in its InfoTip): a match on text that is nowhere on the
+   *  page would jump to a field without showing why it matched. */
   hintKey?: string;
-
+  /** Backend YAML key aliases, e.g. ['proxy-url']. Static strings (language-agnostic). */
   yamlKeys?: string[];
-
+  /** Extra synonyms to match against (language-agnostic, lowercase). */
   keywords?: string[];
 }
 
-
+/** DOM id for a field anchor — kept in one place so the index and the anchors agree. */
 export const configFieldDomId = (fieldId: string) => `cfg-field-${fieldId}`;
 
 type Translate = (key: string) => string;
 
-
+// Compact helper: every label/hint key lives under config_management.visual.
 const L = (key: string) => `config_management.visual.${key}`;
 
 export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
@@ -64,6 +66,31 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     labelKey: L('additions.videoResultAuthCacheTTL.label'),
     hintKey: L('additions.videoResultAuthCacheTTL.hint'),
     yamlKeys: ['multimedia', 'video-result-auth-cache-ttl'],
+  },
+  {
+    fieldId: 'googleUltraClientId',
+    sectionId: 'advanced',
+    labelKey: L('additions.googleUltraClientId'),
+    qualifierKey: 'auth_files.filter_google-ultra',
+    yamlKeys: ['oauth', 'providers', 'google-ultra', 'client-id'],
+    keywords: ['Google(SIWG)'],
+  },
+  {
+    fieldId: 'googleUltraClientSecret',
+    sectionId: 'advanced',
+    labelKey: L('additions.googleUltraClientSecret'),
+    qualifierKey: 'auth_files.filter_google-ultra',
+    yamlKeys: ['oauth', 'providers', 'google-ultra', 'client-secret'],
+    keywords: ['Google(SIWG)'],
+  },
+  {
+    fieldId: 'googleUltraClientVersion',
+    sectionId: 'advanced',
+    labelKey: L('additions.googleUltraClientVersion'),
+    qualifierKey: 'auth_files.filter_google-ultra',
+    hintKey: L('additions.googleUltraClientVersionHint'),
+    yamlKeys: ['oauth', 'providers', 'google-ultra', 'client-version'],
+    keywords: ['Google(SIWG)'],
   },
   {
     fieldId: 'claudeHeaderTimezone',
@@ -221,7 +248,23 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     keywords: ['stun', 'turn', 'urls', 'username', 'credential'],
   },
 
-
+  // ── connectivity ──────────────────────────────────────────────────────────
+  {
+    fieldId: 'serverId',
+    sectionId: 'connectivity',
+    labelKey: L('serverExtras.serverId.label'),
+    hintKey: L('serverExtras.serverId.hint'),
+    yamlKeys: ['server', 'server-id'],
+    keywords: ['UUID'],
+  },
+  {
+    fieldId: 'oauthErrorRules',
+    sectionId: 'advanced',
+    labelKey: L('additions.oauthErrorRules.label'),
+    hintKey: L('additions.oauthErrorRules.hint'),
+    yamlKeys: ['oauth', 'request-scoped-errors'],
+    keywords: ['Copilot', 'match-regexr'],
+  },
   {
     fieldId: 'githubToken',
     sectionId: 'connectivity',
@@ -229,6 +272,14 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     hintKey: L('sections.server.github_token_hint'),
     yamlKeys: ['server', 'github-token'],
     keywords: ['GITHUB_TOKEN', 'GitHub', 'token'],
+  },
+  {
+    fieldId: 'maxRequestBodyBytes',
+    sectionId: 'connectivity',
+    labelKey: L('additions.maxRequestBodyBytes.label'),
+    hintKey: L('additions.maxRequestBodyBytes.hint'),
+    yamlKeys: ['server', 'max-request-body-bytes'],
+    keywords: ['body', 'size', 'limit', 'bytes'],
   },
   {
     fieldId: 'trustedProxies',
@@ -255,7 +306,6 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     fieldId: 'discoveryServiceType',
     sectionId: 'connectivity',
     labelKey: L('serverExtras.discoveryServiceType.label'),
-    hintKey: L('serverExtras.discoveryServiceType.hint'),
     yamlKeys: ['server', 'discovery', 'service-type'],
   },
   {
@@ -287,13 +337,6 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     yamlKeys: ['server', 'discovery', 'auth-required'],
   },
   {
-    fieldId: 'discoveryAdvertiseManagement',
-    sectionId: 'connectivity',
-    labelKey: L('serverExtras.discoveryAdvertiseManagement.label'),
-    hintKey: L('serverExtras.discoveryAdvertiseManagement.hint'),
-    yamlKeys: ['server', 'discovery', 'advertise-management'],
-  },
-  {
     fieldId: 'host',
     sectionId: 'connectivity',
     labelKey: L('sections.server.host'),
@@ -309,7 +352,6 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     fieldId: 'authDir',
     sectionId: 'connectivity',
     labelKey: L('sections.auth.auth_dir'),
-    hintKey: L('sections.auth.auth_dir_hint'),
     yamlKeys: ['oauth', 'auth-dir'],
   },
   {
@@ -323,7 +365,6 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     fieldId: 'tlsEnable',
     sectionId: 'connectivity',
     labelKey: L('sections.tls.enable'),
-    hintKey: L('sections.tls.enable_desc'),
     yamlKeys: ['server', 'tls'],
     keywords: ['tls', 'ssl', 'https'],
   },
@@ -358,6 +399,7 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     fieldId: 'rmDisableAutoUpdatePanel',
     sectionId: 'connectivity',
     labelKey: L('sections.remote.disable_auto_update_panel'),
+    hintKey: L('sections.remote.disable_auto_update_panel_desc'),
     yamlKeys: ['management', 'disable-auto-update-panel'],
   },
   {
@@ -372,7 +414,7 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     labelKey: L('sections.remote.panel_repo'),
     yamlKeys: ['management', 'panel-github-repository'],
   },
-
+  // ── network ───────────────────────────────────────────────────────────────
   {
     fieldId: 'proxyUrl',
     sectionId: 'network',
@@ -400,6 +442,14 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     yamlKeys: ['routing', 'retry', 'max-retry-interval'],
   },
   {
+    fieldId: 'tlsHandshakeTimeoutSeconds',
+    sectionId: 'network',
+    labelKey: L('additions.tlsHandshakeTimeoutSeconds.label'),
+    hintKey: L('additions.tlsHandshakeTimeoutSeconds.hint'),
+    yamlKeys: ['requests', 'tls-handshake-timeout-seconds'],
+    keywords: ['tls', 'handshake', 'timeout', 'utls'],
+  },
+  {
     fieldId: 'authAutoRefreshWorkers',
     sectionId: 'network',
     labelKey: L('sections.network.auth_auto_refresh_workers'),
@@ -410,7 +460,6 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     fieldId: 'routingStrategy',
     sectionId: 'network',
     labelKey: L('sections.network.routing_strategy'),
-    hintKey: L('sections.network.routing_strategy_hint'),
     yamlKeys: ['routing', 'strategy'],
     keywords: ['round-robin', 'weighted-round-robin', 'wrr', 'fill-first'],
   },
@@ -418,7 +467,6 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     fieldId: 'disableImageGeneration',
     sectionId: 'network',
     labelKey: L('sections.network.disable_image_generation'),
-    hintKey: L('sections.network.disable_image_generation_hint'),
     yamlKeys: ['multimedia', 'disable-image-generation'],
     keywords: ['false', 'true', 'chat', 'passthrough'],
   },
@@ -436,6 +484,22 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     yamlKeys: ['routing', 'session-affinity-ttl'],
   },
   {
+    fieldId: 'routingSessionAffinityRebindOn',
+    sectionId: 'network',
+    labelKey: L('additions.routingSessionAffinityRebindOn.label'),
+    hintKey: L('additions.routingSessionAffinityRebindOn.hint'),
+    yamlKeys: ['routing', 'session-affinity-rebind-on'],
+    keywords: ['any', 'quota', 'never', 'failover', 'rebind'],
+  },
+  {
+    fieldId: 'routingSessionAffinityRebindOnModels',
+    sectionId: 'network',
+    labelKey: L('additions.routingSessionAffinityRebindOnModels.label'),
+    hintKey: L('additions.routingSessionAffinityRebindOnModels.hint'),
+    yamlKeys: ['routing', 'session-affinity-rebind-on-models'],
+    keywords: ['never', 'failover', 'rebind'],
+  },
+  {
     fieldId: 'forceModelPrefix',
     sectionId: 'network',
     labelKey: L('sections.network.force_model_prefix'),
@@ -446,7 +510,6 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     fieldId: 'passthroughHeaders',
     sectionId: 'network',
     labelKey: L('sections.network.passthrough_headers'),
-    hintKey: L('sections.network.passthrough_headers_desc'),
     yamlKeys: ['requests', 'passthrough-headers'],
   },
   {
@@ -470,12 +533,11 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     yamlKeys: ['oauth', 'providers', 'aistudio', 'ws-auth'],
     keywords: ['websocket'],
   },
-
+  // ── logging ───────────────────────────────────────────────────────────────
   {
     fieldId: 'debug',
     sectionId: 'logging',
     labelKey: L('sections.system.debug'),
-    hintKey: L('sections.system.debug_desc'),
     yamlKeys: ['observability', 'logs', 'debug'],
   },
   {
@@ -489,7 +551,6 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     fieldId: 'loggingToFile',
     sectionId: 'logging',
     labelKey: L('sections.system.logging_to_file'),
-    hintKey: L('sections.system.logging_to_file_desc'),
     yamlKeys: ['observability', 'logs', 'logging-to-file'],
   },
   {
@@ -515,16 +576,22 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     fieldId: 'usageStatisticsEnabled',
     sectionId: 'logging',
     labelKey: L('sections.system.usage_statistics_enabled'),
-    hintKey: L('sections.system.usage_statistics_enabled_desc'),
     yamlKeys: ['observability', 'usage', 'usage-statistics-enabled'],
   },
-
+  // ── streaming ─────────────────────────────────────────────────────────────
   {
     fieldId: 'streamingKeepaliveSeconds',
     sectionId: 'streaming',
     labelKey: L('sections.streaming.keepalive_seconds'),
-    hintKey: L('sections.streaming.keepalive_hint'),
     yamlKeys: ['requests', 'streaming', 'keepalive-seconds'],
+  },
+  {
+    fieldId: 'sendKeepaliveBeforeFt',
+    sectionId: 'streaming',
+    labelKey: L('additions.sendKeepaliveBeforeFt.label'),
+    hintKey: L('additions.sendKeepaliveBeforeFt.hint'),
+    yamlKeys: ['requests', 'streaming', 'send-keepalive-before-ft'],
+    keywords: ['keepalive', 'heartbeat', 'first token', 'sse'],
   },
   {
     fieldId: 'streamingBootstrapRetries',
@@ -540,7 +607,35 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     hintKey: L('sections.streaming.nonstream_keepalive_hint'),
     yamlKeys: ['requests', 'nonstream-keepalive-interval'],
   },
-
+  // ── advanced ──────────────────────────────────────────────────────────────
+  // Model catalog sources share one group; its InfoTip carries the hint for all three.
+  {
+    fieldId: 'modelCatalog',
+    sectionId: 'advanced',
+    labelKey: L('additions.modelCatalogs.general'),
+    qualifierKey: L('additions.modelCatalogs.title'),
+    hintKey: L('additions.modelCatalogs.hint'),
+    yamlKeys: ['models', 'catalog'],
+    keywords: ['catalog', 'models.json', 'url'],
+  },
+  {
+    fieldId: 'codexModelCatalog',
+    sectionId: 'advanced',
+    labelKey: L('additions.modelCatalogs.codex'),
+    qualifierKey: L('additions.modelCatalogs.title'),
+    hintKey: L('additions.modelCatalogs.hint'),
+    yamlKeys: ['models', 'codex-catalog'],
+    keywords: ['catalog', 'codex', 'url'],
+  },
+  {
+    fieldId: 'devinModelCatalog',
+    sectionId: 'advanced',
+    labelKey: L('additions.modelCatalogs.devin'),
+    qualifierKey: L('additions.modelCatalogs.title'),
+    hintKey: L('additions.modelCatalogs.hint'),
+    yamlKeys: ['models', 'devin-catalog'],
+    keywords: ['catalog', 'devin', 'url'],
+  },
   {
     fieldId: 'quotaAntigravityCredits',
     sectionId: 'advanced',
@@ -558,7 +653,7 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     fieldId: 'pluginStoreSources',
     sectionId: 'advanced',
     labelKey: L('sections.system.plugin_store_sources'),
-    hintKey: L('sections.system.plugin_store_sources_hint'),
+    hintKey: L('sections.system.plugin_store_sources_desc'),
     yamlKeys: ['plugins', 'store-sources'],
   },
   {
@@ -567,6 +662,34 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     labelKey: L('sections.system.plugin_store_auth'),
     hintKey: L('sections.system.plugin_store_auth_hint'),
     yamlKeys: ['plugins', 'store-auth'],
+  },
+  {
+    fieldId: 'antigravitySensitiveWordsReplace',
+    sectionId: 'advanced',
+    labelKey: 'sensitive_replacements.literal_title',
+    yamlKeys: ['oauth', 'providers', 'antigravity', 'sensitive-words-replace'],
+    keywords: ['antigravity', 'replacement', 'RE2'],
+  },
+  {
+    fieldId: 'antigravitySensitivePatternsReplace',
+    sectionId: 'advanced',
+    labelKey: 'sensitive_replacements.pattern_title',
+    yamlKeys: ['oauth', 'providers', 'antigravity', 'sensitive-patterns-replace'],
+    keywords: ['antigravity', 'replacement', 'RE2'],
+  },
+  {
+    fieldId: 'devinSensitiveWordsReplace',
+    sectionId: 'advanced',
+    labelKey: 'sensitive_replacements.literal_title',
+    yamlKeys: ['oauth', 'providers', 'devin', 'sensitive-words-replace'],
+    keywords: ['devin', 'replacement', 'RE2'],
+  },
+  {
+    fieldId: 'devinSensitivePatternsReplace',
+    sectionId: 'advanced',
+    labelKey: 'sensitive_replacements.pattern_title',
+    yamlKeys: ['oauth', 'providers', 'devin', 'sensitive-patterns-replace'],
+    keywords: ['devin', 'replacement', 'RE2'],
   },
   {
     fieldId: 'antigravitySensitiveWords',
@@ -598,7 +721,7 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     hintKey: L('sections.system.antigravity_signature_strict_desc'),
     yamlKeys: ['oauth', 'providers', 'antigravity', 'signature-bypass-strict'],
   },
-
+  // Claude header defaults — qualifierKey disambiguates the shared "User-Agent" label.
   {
     fieldId: 'claudeHeaderUserAgent',
     sectionId: 'advanced',
@@ -656,7 +779,7 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     yamlKeys: ['upstream', 'claude', 'header-defaults', 'stabilize-device-profile'],
     keywords: ['claude'],
   },
-
+  // Codex header defaults.
   {
     fieldId: 'codexHeaderUserAgent',
     sectionId: 'advanced',
@@ -673,13 +796,12 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     yamlKeys: ['oauth', 'providers', 'codex', 'header-defaults', 'beta-features'],
     keywords: ['codex'],
   },
-
+  // ── payload (coarse: one entry per rule group) ──────────────────────────────
   {
     fieldId: 'payloadDefaultRules',
     yamlKeys: ['requests', 'payload', 'default'],
     sectionId: 'payload',
     labelKey: L('sections.payload.default_rules'),
-    hintKey: L('sections.payload.default_rules_desc'),
     keywords: ['payload', 'rule'],
   },
   {
@@ -687,7 +809,6 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     yamlKeys: ['requests', 'payload', 'default-raw'],
     sectionId: 'payload',
     labelKey: L('sections.payload.default_raw_rules'),
-    hintKey: L('sections.payload.default_raw_rules_desc'),
     keywords: ['payload', 'rule', 'json'],
   },
   {
@@ -695,7 +816,6 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     yamlKeys: ['requests', 'payload', 'override'],
     sectionId: 'payload',
     labelKey: L('sections.payload.override_rules'),
-    hintKey: L('sections.payload.override_rules_desc'),
     keywords: ['payload', 'rule'],
   },
   {
@@ -703,51 +823,83 @@ export const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     yamlKeys: ['requests', 'payload', 'override-raw'],
     sectionId: 'payload',
     labelKey: L('sections.payload.override_raw_rules'),
-    hintKey: L('sections.payload.override_raw_rules_desc'),
     keywords: ['payload', 'rule', 'json'],
+  },
+  {
+    fieldId: 'payloadReplaceRules',
+    yamlKeys: ['requests', 'payload', 'replace'],
+    sectionId: 'payload',
+    labelKey: L('payload_replace.title'),
+    keywords: [
+      'payload',
+      'rule',
+      'replace',
+      'replacements',
+      'user',
+      'system',
+      'developer',
+      'paths',
+      'positions',
+      'literal',
+      'regex',
+    ],
   },
   {
     fieldId: 'payloadFilterRules',
     yamlKeys: ['requests', 'payload', 'filter'],
     sectionId: 'payload',
     labelKey: L('sections.payload.filter_rules'),
-    hintKey: L('sections.payload.filter_rules_desc'),
     keywords: ['payload', 'rule', 'filter'],
   },
 ];
 
 const MAX_RESULTS = 8;
 
+const CONFIG_FIELD_BY_ID = new Map<string, ConfigFieldSearchEntry>(
+  CONFIG_FIELD_SEARCH_INDEX.map((entry) => [entry.fieldId, entry])
+);
+
+const PREPARED_SEARCH_INDEX = CONFIG_FIELD_SEARCH_INDEX.map((entry) => ({
+  entry,
+  yamlLower: (entry.yamlKeys ?? []).join('.').toLowerCase(),
+  keywordsLower: (entry.keywords ?? []).join(' ').toLowerCase(),
+}));
+
 export function findConfigFieldById(
   fieldId: string | null | undefined
 ): ConfigFieldSearchEntry | undefined {
   if (!fieldId) return undefined;
-  return CONFIG_FIELD_SEARCH_INDEX.find((entry) => entry.fieldId === fieldId);
+  return CONFIG_FIELD_BY_ID.get(fieldId);
 }
 
-
-
-
-
+/**
+ * Lowercase substring search over label + qualifier + hint + YAML keys + keywords.
+ * Returns the best ~8 matches, label/qualifier hits ranked above alias-only hits.
+ */
 export function searchConfigFields(query: string, t: Translate): ConfigFieldSearchEntry[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
 
   const scored: { entry: ConfigFieldSearchEntry; score: number }[] = [];
 
-  for (const entry of CONFIG_FIELD_SEARCH_INDEX) {
+  for (const { entry, yamlLower, keywordsLower } of PREPARED_SEARCH_INDEX) {
     const label = t(entry.labelKey).toLowerCase();
-    const qualifier = entry.qualifierKey ? t(entry.qualifierKey).toLowerCase() : '';
-    const hint = entry.hintKey ? t(entry.hintKey).toLowerCase() : '';
-    const yaml = (entry.yamlKeys ?? []).join('.').toLowerCase();
-    const keywords = (entry.keywords ?? []).join(' ').toLowerCase();
 
     let score = Number.POSITIVE_INFINITY;
-    if (label.startsWith(q)) score = 0;
-    else if (label.includes(q)) score = 1;
-    else if (qualifier.includes(q) || keywords.includes(q)) score = 2;
-    else if (yaml.includes(q)) score = 3;
-    else if (hint.includes(q)) score = 4;
+    if (label.startsWith(q)) {
+      score = 0;
+    } else if (label.includes(q)) {
+      score = 1;
+    } else if (
+      keywordsLower.includes(q) ||
+      (entry.qualifierKey !== undefined && t(entry.qualifierKey).toLowerCase().includes(q))
+    ) {
+      score = 2;
+    } else if (yamlLower.includes(q)) {
+      score = 3;
+    } else if (entry.hintKey !== undefined && t(entry.hintKey).toLowerCase().includes(q)) {
+      score = 4;
+    }
 
     if (Number.isFinite(score)) scored.push({ entry, score });
   }

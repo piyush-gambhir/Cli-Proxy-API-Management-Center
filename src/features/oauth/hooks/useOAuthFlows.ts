@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useAuthStore, useNotificationStore } from '@/stores';
+import { useAuthStore, useConfigStore, useNotificationStore } from '@/stores';
 import { oauthApi, pluginsApi } from '@/services/api';
 import type { OAuthTarget } from '@/services/api/oauth';
 import { getErrorMessage, isRecord } from '@/utils/helpers';
@@ -8,6 +8,7 @@ import { notifyAuthFilesChanged } from '@/features/authFiles/authFilesEvents';
 import { createOAuthAttempts, type OAuthAttempt } from '../oauthAttempts';
 import { validateDevinCallback } from '../devinOAuth';
 import { resolveCallbackUrl } from '../callbackUrl';
+import { isInvalidProxyUrlError, planLoginProxy } from '../loginProxy';
 import {
   buildPluginOAuthProviderCards,
   type OAuthProviderCard,
@@ -27,16 +28,20 @@ export interface ProviderFlowState {
   callbackSubmitting?: boolean;
   callbackStatus?: 'success' | 'error';
   callbackError?: string;
-
+  /** 本地校验失败（未提交到后端），内联展示在输入框下。 */
   callbackValidation?: string;
+  /** 本次尝试使用的登录代理（原值，仅内存；展示时必须脱敏）。 */
+  proxyUrl?: string;
+  /** 提供商尚缺的必填配置项（配置页字段 id）：登录未发起，对话框引导去配置。 */
+  missingConfigField?: string;
 }
 
 interface UseOAuthFlowsOptions {
   providerCards: OAuthProviderCard[];
-
-
-
-
+  /**
+   * 该提供商的对话框是否正开着。开着时结果已在对话框内联展示，不再重复弹 toast；
+   * 成功态也会保留到对话框关闭，而不是 5 秒后自动清空。
+   */
   isFocused: (provider: string) => boolean;
 }
 
@@ -51,7 +56,7 @@ function getErrorStatus(error: unknown): number | undefined {
   return typeof error.status === 'number' ? error.status : undefined;
 }
 
-
+/** 已启用且声明 OAuth 能力的插件 → 追加到内置提供商之后。 */
 export function usePluginOAuthProviders(apiBase: string) {
   const [pluginProviders, setPluginProviders] = useState<PluginOAuthProviderCard[]>([]);
 
@@ -74,17 +79,28 @@ export function usePluginOAuthProviders(apiBase: string) {
   return pluginProviders;
 }
 
-
-
-
-
+/**
+ * 每个提供商一条独立的登录尝试（attempt）：开始 → 轮询状态 → 成功/失败，
+ * 可选的手动回调提交与 Devin 会话取消。尝试失效后，已发出的请求落地也不再写状态。
+ */
 export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions) {
   const { t } = useTranslation();
-  const { showNotification } = useNotificationStore();
+  const showNotification = useNotificationStore((state) => state.showNotification);
   const [states, setStates] = useState<Record<string, ProviderFlowState>>({});
-
+  /** 本次会话新增的凭证数（含 Vertex 导入），换连接时归零。 */
   const [addedCount, setAddedCount] = useState(0);
   const recordCredentialAdded = useCallback(() => setAddedCount((count) => count + 1), []);
+  /**
+   * 页面级登录代理：作用于从本页发起的内置及插件提供商登录。仅存于内存，
+   * 不写 storage / URL；换连接或登出时清空。
+   */
+  const [loginProxy, setLoginProxyValue] = useState('');
+  /** 最近一次因代理被拦下的启动所用的值（本地校验或后端 400），供输入框显示内联错误。 */
+  const [loginProxyRejected, setLoginProxyRejected] = useState<string | null>(null);
+  const setLoginProxy = useCallback((value: string) => {
+    setLoginProxyValue(value);
+    if (!value.trim()) setLoginProxyRejected(null);
+  }, []);
   const attempts = useRef(
     createOAuthAttempts({
       setTimeout: (callback, delay) => window.setTimeout(callback, delay),
@@ -97,8 +113,8 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
   }, []);
 
   useEffect(() => {
-
-
+    // Invalidate synchronously on connection changes, including a new key on
+    // the same server. Never send cleanup requests through the new connection.
     const unsubscribe = useAuthStore.subscribe((current, previous) => {
       if (
         current.apiBase !== previous.apiBase ||
@@ -108,6 +124,8 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
         clearTimers();
         setStates({});
         setAddedCount(0);
+        setLoginProxyValue('');
+        setLoginProxyRejected(null);
       }
     });
     return () => {
@@ -123,7 +141,7 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
       : t(getAuthKey(provider, suffix));
   };
 
-
+  /** 对话框没开时，toast 是唯一的结果反馈。 */
   const notify = (provider: string, message: string, type: 'success' | 'error' | 'warning') => {
     if (!isFocused(provider)) showNotification(message, type);
   };
@@ -158,7 +176,7 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
       callbackError: undefined,
       callbackValidation: undefined,
     });
-
+    // 后台完成时磁贴短暂显示「已添加」；对话框开着则保留成功页，关闭时再清。
     resetAttempt.schedule(() => {
       if (!isFocused(provider)) resetProviderAttempt(provider);
     }, SUCCESS_RESET_DELAY_MS);
@@ -173,7 +191,7 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
           notify(provider, providerText(provider, 'oauth_status_success'), 'success');
         } else if (res.status === 'error') {
           if (provider === 'devin') {
-
+            // Expired, denied and cancelled states cannot accept another callback.
             attempt.invalidate();
             updateProviderState(provider, {
               url: undefined,
@@ -208,8 +226,8 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
   const cancelAuth = async (provider: string) => {
     const state = states[provider]?.state;
     if (provider !== 'devin' || !state || states[provider]?.cancelling) return;
-
-
+    // Replace the attempt before DELETE so late polls/callback submissions cannot
+    // overwrite the cancellation result or a subsequent login.
     const attempt = attempts.current.begin(provider);
     updateProviderState(provider, {
       cancelling: true,
@@ -228,8 +246,8 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
         notify(provider, t('auth_login.devin_oauth_cancelled'), 'success');
         return;
       }
-
-
+      // A completed or expired session returns cancelled=false. Read its real
+      // status rather than claiming cancellation or losing a completed login.
     } catch (err: unknown) {
       if (!attempt.isCurrent()) return;
       const message = getErrorMessage(err);
@@ -245,27 +263,65 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
   };
 
   const startAuth = async (provider: string, target?: OAuthTarget) => {
-
-
+    // A network error can stop polling while the server is still waiting. Require
+    // explicit cancellation before replacing that Devin session.
     if (provider === 'devin' && states[provider]?.state) return;
     const attempt = attempts.current.begin(provider);
-    updateProviderState(provider, {
+    const proxyPlan = planLoginProxy(loginProxy);
+    const resetFields: Partial<ProviderFlowState> = {
       url: undefined,
       userCode: undefined,
       state: undefined,
-      status: 'waiting',
-      polling: true,
       cancelling: false,
       cancelError: undefined,
-      error: undefined,
       callbackStatus: undefined,
       callbackError: undefined,
       callbackValidation: undefined,
       callbackUrl: '',
       callbackSubmitting: false,
+      proxyUrl: proxyPlan.kind === 'proxy' ? proxyPlan.url : undefined,
+      missingConfigField: undefined,
+    };
+    if (proxyPlan.kind === 'invalid') {
+      // Never fall back to a login without the requested proxy: fail before any request.
+      const message = t('auth_login.login_proxy_invalid');
+      setLoginProxyRejected(loginProxy.trim());
+      updateProviderState(provider, {
+        ...resetFields,
+        status: 'error',
+        error: message,
+        polling: false,
+      });
+      notify(provider, `${providerText(provider, 'oauth_start_error')} ${message}`, 'error');
+      return;
+    }
+    updateProviderState(provider, {
+      ...resetFields,
+      status: 'waiting',
+      polling: true,
+      error: undefined,
     });
     try {
-      const res = await oauthApi.startAuth(provider, attempt.signal, target);
+      if (provider === 'google-ultra') {
+        const { googleUltraMissingField: field } = await useConfigStore
+          .getState()
+          .fetchConfig(true);
+        if (!attempt.isCurrent()) return;
+        if (field) {
+          attempt.invalidate();
+          setStates((prev) => ({ ...prev, [provider]: { missingConfigField: field } }));
+          notify(provider, providerText(provider, 'config_required'), 'warning');
+          return;
+        }
+      }
+      const res = await oauthApi.startAuth(
+        provider,
+        attempt.signal,
+        {
+          ...(proxyPlan.kind === 'proxy' ? { proxyUrl: proxyPlan.url } : {}),
+          ...(target ? { target } : {}),
+        }
+      );
       if (!attempt.isCurrent()) return;
       if (!res.state) {
         const message = t('auth_login.missing_state');
@@ -289,7 +345,9 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
       startPolling(provider, res.state, attempt);
     } catch (err: unknown) {
       if (!attempt.isCurrent()) return;
-      const message = getErrorMessage(err);
+      const proxyRejected = proxyPlan.kind === 'proxy' && isInvalidProxyUrlError(err);
+      if (proxyRejected) setLoginProxyRejected(proxyPlan.url);
+      const message = proxyRejected ? t('auth_login.login_proxy_invalid') : getErrorMessage(err);
       updateProviderState(provider, { status: 'error', error: message, polling: false });
       notify(
         provider,
@@ -353,8 +411,8 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
       if (!attempt.isCurrent()) return;
       updateProviderState(provider, { callbackSubmitting: false, callbackStatus: 'success' });
       notify(provider, t('auth_login.oauth_callback_success'), 'success');
-
-
+      // The backend only accepts callbacks for pending logins. If a failed status
+      // request stopped polling, resume it so the card can report the outcome.
       const loginState = states[provider]?.state;
       if (loginState && !attempt.isPolling()) {
         updateProviderState(provider, { status: 'waiting', error: undefined, polling: true });
@@ -385,7 +443,7 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
     }
   };
 
-
+  /** 关闭对话框时收起成功页，磁贴回到可再次登录的初始态。 */
   const dismissSuccess = (provider: string) => {
     if (states[provider]?.status === 'success') resetProviderAttempt(provider);
   };
@@ -394,6 +452,9 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
     states,
     addedCount,
     recordCredentialAdded,
+    loginProxy,
+    loginProxyRejected,
+    setLoginProxy,
     providerText,
     startAuth,
     cancelAuth,
