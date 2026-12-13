@@ -150,10 +150,18 @@
 .embedded {
   min-width: 0;
 
+  // Hidden but still rendered: these h1s can be useRevealGroup targets, and
+  // stopping a running animation on a display: none element throws in
+  // commitStyles ("Target element is not rendered"), crashing the route.
   h1,
 
   header:has(> h1:only-child) {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
   }
 
 
