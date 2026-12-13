@@ -267,6 +267,19 @@
   }
 }
 
+.actions .iconButton[data-tip] {
+  &::after {
+    left: auto;
+    right: 0;
+    transform: translateY(3px);
+  }
+
+  &:hover::after,
+  &:focus-visible::after {
+    transform: none;
+  }
+}
+
 .iconButton,
 .textButton {
   display: inline-flex;

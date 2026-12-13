@@ -50,7 +50,8 @@ import { AuthFileExcludedModelsField } from '@/features/authFiles/components/Aut
 import { ErrorRulesEditor } from '@/features/providers/sheets/forms/ErrorRulesEditor';
 import { ModelEntriesEditor } from '@/features/providers/sheets/forms/ModelEntriesEditor';
 import { resolveQuotaProviderType } from '@/features/quota/logic';
-import type { QuotaCardState } from '@/features/quota/providers';
+import { QUOTA_ADAPTERS } from '@/features/quota/providers';
+import type { QuotaStore } from '@/features/quota/providers/types';
 import { accountFacts } from '@/ledger/limits';
 import { maskEmails } from '@/ledger/maskEmail';
 import { useLedgerUi } from '@/ledger/uiState';
@@ -115,9 +116,9 @@ export function AccountSheet(props: AccountSheetProps) {
   const quotaType = file ? resolveQuotaProviderType({ ...file, disabled: false }) : null;
   const quota = useQuotaStore((state) =>
     file && quotaType
-      ? (state as unknown as Record<string, Record<string, QuotaCardState> | undefined>)[
-          `${quotaType}Quota`
-        ]?.[getQuotaCacheKey(file)]
+      ? QUOTA_ADAPTERS[quotaType].storeSelector(state as unknown as QuotaStore)[
+          getQuotaCacheKey(file)
+        ]
       : undefined
   );
   const plan =
