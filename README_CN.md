@@ -83,7 +83,7 @@
 
 ## 部署
 
-如需自行构建单文件界面，使用 **Bun 1.4.4**：
+如需自行构建单文件界面，使用 **Bun 1.4.5**：
 
 ```bash
 bun install --frozen-lockfile
