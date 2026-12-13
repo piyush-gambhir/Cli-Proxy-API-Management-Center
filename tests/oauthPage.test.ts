@@ -215,10 +215,8 @@ describe('OAuth provider gallery', () => {
       )
     );
     for (const url of [KIMI_CHINESE_AFFILIATE_URL, KIMI_INTERNATIONAL_AFFILIATE_URL]) {
-      const escaped = url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '&amp;');
-      expect(markup).toMatch(
-        new RegExp(`href="${escaped}" target="_blank" rel="noopener noreferrer"`)
-      );
+      const href = url.replace(/&/g, '&amp;');
+      expect(markup).toContain(`href="${href}" target="_blank" rel="noopener noreferrer"`);
     }
   });
 });
