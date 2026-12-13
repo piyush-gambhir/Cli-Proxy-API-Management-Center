@@ -1,4 +1,5 @@
 .shell {
+  --content-center-x: calc(50% + 98px);
   display: grid;
   grid-template-columns: 196px minmax(0, 1fr);
   min-height: 100vh;
@@ -150,11 +151,11 @@
 .embedded {
   min-width: 0;
 
-  // Hidden but still rendered: these h1s can be useRevealGroup targets, and
+  // Hidden but still rendered: these elements can be useRevealGroup targets, and
   // stopping a running animation on a display: none element throws in
   // commitStyles ("Target element is not rendered"), crashing the route.
   h1,
-
+  [class*='ModelRules-module__back'],
   header:has(> h1:only-child) {
     position: absolute;
     width: 1px;
@@ -164,39 +165,31 @@
     pointer-events: none;
   }
 
+  // Ledger's own title tabs already switch between Providers, Model aliases, and Excluded models.
+  [class*='ModelRules-module__headActions'] > [class*='ModelRules-module__segmented']:last-child {
+    display: none;
+  }
 
   [class*='SystemPage-module__aboutHeader'] {
     display: none;
   }
 
-
-  [class*='ProviderHeaderCard-module__actions'],
-  [class*='SecondaryScreenShell-module__topBar'] {
-    position: absolute;
-    top: 0;
-    right: 0;
-    display: flex;
-    gap: 8px;
-    padding: 0;
-    border: 0;
-    background: none;
+  @media (min-width: 901px) {
+    [class*='ProvidersHeader-module__actions'],
+    [class*='ConfigHeader-module__actions'] {
+      position: absolute;
+      top: 0;
+      right: 0;
+      display: flex;
+      gap: 8px;
+      padding: 0;
+      border: 0;
+      background: none;
+    }
   }
-
-
-  [class*='SecondaryScreenShell-module__backButton'],
-  [class*='SecondaryScreenShell-module__topBarTitle'] {
-    display: none;
-  }
-
 
   [class*='ProvidersWorkbenchPage-module__page'] {
     padding: 0;
-  }
-
-  [class*='SecondaryScreenShell-module__content'] {
-    max-width: none;
-    margin: 0;
-    padding: 0 0 48px;
   }
 }
 
@@ -219,7 +212,12 @@
 
 @media (max-width: 900px) {
   .shell {
+    --content-center-x: 50%;
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .titleTabs {
+    padding-right: 0;
   }
 
   .side {
