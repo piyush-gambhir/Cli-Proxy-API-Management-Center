@@ -17,6 +17,7 @@ import {
   type Ref,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { IconUpload } from '@/components/ui/icons';
 import { Sheet } from '@/components/ui/Sheet/Sheet';
 import { useAuthStore, useThemeStore } from '@/stores';
@@ -86,6 +87,7 @@ function SheetItem({ icon, label, caption, emphasis, disabled, onOpen }: SheetIt
 export function AddAccountSheet(props: AddAccountSheetProps) {
   const { ref, open, uploading, disableControls, onClose, onUpload, onAdded } = props;
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const apiBase = useAuthStore((state) => state.apiBase);
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme);
   const showEmails = useLedgerUi((state) => state.showEmails);
@@ -175,6 +177,11 @@ export function AddAccountSheet(props: AddAccountSheetProps) {
     setSiwcOpen(false);
     onClose();
   };
+  // A provider that needs config first (Google Ultra) opens the Ledger config tab at that field.
+  const configureProvider = (fieldId: string) => {
+    finish();
+    void navigate(`/ledger/config?field=${encodeURIComponent(fieldId)}`);
+  };
 
   const dialogCard =
     dialog?.kind === 'oauth' ? cards.find((card) => card.id === dialog.id) : undefined;
@@ -261,6 +268,7 @@ export function AddAccountSheet(props: AddAccountSheetProps) {
           onCallbackChange={(value) => flows.setCallbackInput(dialogCard.id, value)}
           onCallbackSubmit={() => void flows.submitCallback(dialogCard.id)}
           onViewAuthFiles={finish}
+          onConfigure={configureProvider}
           onClose={closeDialog}
         />
       )}

@@ -15,7 +15,6 @@ import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { ConfigPage } from '@/features/config/ConfigPage';
 import { LogsPage } from '@/features/logs/LogsPage';
 import { PluginsPage } from '@/features/plugins/PluginsPage';
-import { PluginStorePage } from '@/features/plugins/PluginStorePage';
 import { ProvidersWorkbenchPage } from '@/features/providers/ProvidersWorkbenchPage';
 import { AuthFilesOAuthExcludedEditPage } from '@/pages/AuthFilesOAuthExcludedEditPage';
 import { AuthFilesOAuthModelAliasEditPage } from '@/pages/AuthFilesOAuthModelAliasEditPage';
@@ -136,30 +135,18 @@ export function ConfigRoute() {
   );
 }
 
-const usePluginTabs = (): TitleTab[] => {
-  const { t } = useTranslation();
-  return [
-    { to: '/ledger/plugins', label: t('ledger.nav_plugins') },
-    { to: '/ledger/plugin-store', label: t('ledger.nav_plugin_store') },
-  ];
-};
-
 export function PluginsRoute() {
   const { t } = useTranslation();
   return (
-    <Section title={t('ledger.nav_plugins')} tabs={usePluginTabs()}>
+    <Section title={t('ledger.nav_plugins')}>
       <PluginsPage />
     </Section>
   );
 }
 
+// The plugin store is now a view inside upstream's Plugins page.
 export function PluginStoreRoute() {
-  const { t } = useTranslation();
-  return (
-    <Section title={t('ledger.nav_plugin_store')} tabs={usePluginTabs()}>
-      <PluginStorePage />
-    </Section>
-  );
+  return <Navigate to="/ledger/plugins?view=store" replace />;
 }
 
 export function SystemRoute() {
