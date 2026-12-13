@@ -1,11 +1,12 @@
-
-
-
+/**
+ * Antigravity 额度渲染体：套餐 chip 行（档位见 cardTier.ts）+ 分组水位条。
+ */
 
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { AntigravityQuotaState, AntigravityQuotaSubscription } from '@/types';
+import { InfoTip } from '@/components/ui/Tooltip';
 import { planValueClassForTier, resolveAntigravityCardTier } from '../../cardTier';
 import { QuotaMeter } from '../../components/QuotaMeter';
 import { collectQuotaRowInstants, pickUrgentRowId } from '../../resetSchedule';
@@ -110,7 +111,7 @@ export function AntigravityQuotaBody({ quota, classes }: QuotaBodyProps<Antigrav
       ),
     [quota.groups]
   );
-
+  // 首屏直接显示准确文案；后续 effect 会在最近的分钟边界更新并重新排程。
   const [nowMs, setNowMs] = useState(() => Date.now() + serverTimeOffsetMs);
 
   useEffect(() => {
@@ -131,8 +132,8 @@ export function AntigravityQuotaBody({ quota, classes }: QuotaBodyProps<Antigrav
     };
   }, [resetTimestamps, serverTimeOffsetMs]);
 
-
-
+  // Ranked against this provider's own server-corrected clock rather than the
+  // shared one, so the final-hour warning and the countdown always agree.
   const soonestRowId = useMemo(
     () => pickUrgentRowId(collectQuotaRowInstants('antigravity', quota), nowMs),
     [quota, nowMs]
@@ -142,7 +143,7 @@ export function AntigravityQuotaBody({ quota, classes }: QuotaBodyProps<Antigrav
     <>
       {planLabel && (
         <div className={classes.codexPlan}>
-          <span className={classes.codexPlanItem}>
+          <span className={classes.codexPlanItem} data-quota-plan="">
             <span className={classes.codexPlanLabel}>{t('antigravity_quota.plan_label')}</span>
             <span className={planValueClass}>{planLabel}</span>
           </span>
@@ -167,12 +168,11 @@ export function AntigravityQuotaBody({ quota, classes }: QuotaBodyProps<Antigrav
           return (
             <div key={group.id} className={classes.antigravityQuotaGroup}>
               <div className={classes.antigravityQuotaGroupHeader}>
-                <span className={classes.antigravityQuotaGroupTitle}>{groupLabel}</span>
-                {groupDescription && (
-                  <span className={classes.antigravityQuotaGroupDescription}>
-                    {groupDescription}
-                  </span>
-                )}
+                {/* 分组覆盖哪些模型：标题后的 InfoTip，两个宿主里都紧跟标题 */}
+                <span>
+                  <span className={classes.antigravityQuotaGroupTitle}>{groupLabel}</span>
+                  {groupDescription && <InfoTip content={groupDescription} label={groupLabel} />}
+                </span>
               </div>
               {group.buckets.map((bucket, index) => {
                 const clamped = Math.max(0, Math.min(1, bucket.remainingFraction));

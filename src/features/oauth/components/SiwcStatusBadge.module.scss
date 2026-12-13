@@ -1,4 +1,4 @@
-
+/* SIWC 状态药丸：配方同凭证卡片的 priority 药丸（mono / 全圆角 / 淡底细边）。 */
 
 .badge {
   --siwc-tone: var(--text-quaternary);
@@ -20,6 +20,11 @@
   &[data-status='active'] {
     --siwc-tone: var(--viz-success);
     color: color-mix(in srgb, var(--viz-success) 78%, var(--text-primary));
+  }
+
+  &[data-status='invalid'] {
+    --siwc-tone: var(--error-color);
+    color: color-mix(in srgb, var(--error-color) 78%, var(--text-primary));
   }
 
   &[data-status='bound'] {

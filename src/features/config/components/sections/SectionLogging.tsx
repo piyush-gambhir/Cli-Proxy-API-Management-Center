@@ -8,7 +8,7 @@ import { getValidationMessage } from '../blocks/shared';
 
 const Icon = CONFIG_TAB_ICONS.logging;
 
-
+/** 03 日志与诊断：调试、商业模式（重启生效）、日志输出与使用统计。 */
 export function SectionLogging({
   values,
   validationErrors,
@@ -24,7 +24,6 @@ export function SectionLogging({
       indexLabel={SECTION_INDEX_LABELS.logging}
       icon={<Icon size={16} />}
       title={t('config_management.visual.sections.logging.title')}
-      description={t('config_management.visual.sections.logging.description')}
       animateIn={animateIn}
     >
       <SettingList>
@@ -85,7 +84,6 @@ export function SectionLogging({
         <ToggleSetting
           fieldId="usageStatisticsEnabled"
           label={t('config_management.visual.sections.system.usage_statistics_enabled')}
-          description={t('config_management.visual.sections.system.usage_statistics_enabled_desc')}
           checked={values.usageStatisticsEnabled}
           disabled={disabled}
           onChange={(usageStatisticsEnabled) => onChange({ usageStatisticsEnabled })}

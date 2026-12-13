@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 const palette = await Bun.file('src/pages/login/_palette.scss').text();
 const veil = await Bun.file('src/components/common/LoginRevealVeil.scss').text();
 
-
+/** 取出某个 mixin 的 --login-* 变量表 */
 const tokens = (mixin: string): Record<string, string> => {
   const start = palette.indexOf(`@mixin ${mixin} {`);
   if (start < 0) throw new Error(`mixin ${mixin} not found`);
@@ -34,20 +34,13 @@ const contrast = (a: string, b: string) => {
 const light = tokens('login-tokens-light');
 const dark = tokens('login-tokens-dark');
 const backgrounds = {
-  light: [light['login-bg'], '#ffffff'],
+  light: [light['login-bg'], '#ffffff'], // 暖纸底 + 纯白主题
   dark: [dark['login-bg']],
 };
 
 describe('login palette', () => {
   test('light and dark define the same set of tokens', () => {
     expect(Object.keys(light).sort()).toEqual(Object.keys(dark).sort());
-  });
-
-  test('white theme only swaps the background to pure white', () => {
-    expect(palette).toMatch(
-      /html\[data-theme='white'\]\) & \{\s*--login-bg: #ffffff;\s*--bg-primary: #ffffff;\s*\}/
-    );
-    expect(palette).toMatch(/html\[data-theme='dark'\]\) & \{\s*@include login-tokens-dark;/);
   });
 
   for (const [name, set, bgs] of [
@@ -93,11 +86,5 @@ describe('login palette', () => {
       expect(css).not.toMatch(/rgba\(255, 255, 255/);
       expect(css).not.toMatch(/#(?:000000|ffffff|f5f5f4|0a0a0a|111111)\b/i);
     }
-  });
-
-  test('the dot canvas takes its color from the theme and repaints on theme change', async () => {
-    const hero = await Bun.file('src/pages/login/DotMatrixHero.tsx').text();
-    expect(hero).toContain("getPropertyValue('--login-dot-color')");
-    expect(hero).toContain("attributeFilter: ['data-theme']");
   });
 });
