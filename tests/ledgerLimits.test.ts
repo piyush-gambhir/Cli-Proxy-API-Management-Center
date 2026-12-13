@@ -88,6 +88,51 @@ describe('accountLimits', () => {
     ]);
   });
 
+  test('Google Ultra groups map like Antigravity buckets', () => {
+    const limits = accountLimits(
+      'google-ultra',
+      {
+        status: 'success',
+        groups: [
+          {
+            id: 'gemini-3-pro',
+            label: 'gemini-3-pro',
+            buckets: [{ id: 'rpm', label: 'REQUESTS', remainingFraction: 0.75, resetAtMs: 5_000 }],
+          },
+        ],
+      },
+      t
+    );
+    expect(limits).toEqual([
+      {
+        id: 'gemini-3-pro:rpm',
+        label: 'REQUESTS',
+        remaining: 75,
+        resetAtMs: 5_000,
+      },
+    ]);
+  });
+
+  test('Copilot premium quota exposes remaining percent and count', () => {
+    const limits = accountLimits(
+      'copilot',
+      {
+        status: 'success',
+        data: { percentRemaining: 62.5, remaining: 187, entitlement: 300 },
+      },
+      t
+    );
+    expect(limits).toEqual([
+      {
+        id: 'copilot:premium',
+        label: 'copilot_quota.premium',
+        remaining: 62.5,
+        amount: '187/300',
+        resetAtMs: null,
+      },
+    ]);
+  });
+
   test('nothing is read from a state that has not loaded', () => {
     expect(accountLimits('codex', { status: 'loading', windows: [] }, t)).toEqual([]);
     expect(accountLimits('codex', undefined, t)).toEqual([]);

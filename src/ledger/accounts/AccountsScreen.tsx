@@ -160,28 +160,33 @@ export function AccountsScreen() {
   const antigravityQuota = useQuotaStore((state) => state.antigravityQuota);
   const claudeQuota = useQuotaStore((state) => state.claudeQuota);
   const codexQuota = useQuotaStore((state) => state.codexQuota);
+  const copilotQuota = useQuotaStore((state) => state.copilotQuota);
   const devinQuota = useQuotaStore((state) => state.devinQuota);
+  const googleUltraQuota = useQuotaStore((state) => state.googleUltraQuota);
   const kimiQuota = useQuotaStore((state) => state.kimiQuota);
   const metaQuota = useQuotaStore((state) => state.metaQuota);
   const pluginQuota = useQuotaStore((state) => state.pluginQuota);
   const xaiQuota = useQuotaStore((state) => state.xaiQuota);
-  const quotaByType = useMemo(
-    () =>
-      ({
-        antigravity: antigravityQuota,
-        claude: claudeQuota,
-        codex: codexQuota,
-        devin: devinQuota,
-        kimi: kimiQuota,
-        meta: metaQuota,
-        plugin: pluginQuota,
-        xai: xaiQuota,
-      }) as unknown as Record<QuotaProviderType, Record<string, QuotaCardState>>,
+  const quotaByType = useMemo<Record<QuotaProviderType, Record<string, QuotaCardState>>>(
+    () => ({
+      antigravity: antigravityQuota,
+      claude: claudeQuota,
+      codex: codexQuota,
+      copilot: copilotQuota,
+      devin: devinQuota,
+      'google-ultra': googleUltraQuota,
+      kimi: kimiQuota,
+      meta: metaQuota,
+      plugin: pluginQuota,
+      xai: xaiQuota,
+    }),
     [
       antigravityQuota,
       claudeQuota,
       codexQuota,
+      copilotQuota,
       devinQuota,
+      googleUltraQuota,
       kimiQuota,
       metaQuota,
       pluginQuota,
@@ -190,7 +195,7 @@ export function AccountsScreen() {
   );
   const getQuota = useCallback(
     (entry: QuotaFileEntry): QuotaCardState | undefined =>
-      quotaByType[entry.type][getQuotaCacheKey(entry.file)],
+      quotaByType[entry.type]?.[getQuotaCacheKey(entry.file)],
     [quotaByType]
   );
 
@@ -387,10 +392,20 @@ export function AccountsScreen() {
 
 
 
-  const refreshQuotaAll = useCallback(() => {
-    void scheduler.reload();
-    void loadFiles({ background: true });
-  }, [scheduler, loadFiles]);
+  const [refreshingAll, setRefreshingAll] = useState(false);
+
+  const refreshQuotaAll = useCallback(async () => {
+    setRefreshingAll(true);
+    try {
+      await Promise.all([
+        scheduler.reload(),
+        loadFiles({ background: true }),
+        autoLoadEntries.length > 0 ? loadQuota(autoLoadEntries) : Promise.resolve(),
+      ]);
+    } finally {
+      setRefreshingAll(false);
+    }
+  }, [scheduler, loadFiles, autoLoadEntries, loadQuota]);
 
   const reloadFiles = useCallback(() => {
     void loadFiles({ background: true });
@@ -463,10 +478,13 @@ export function AccountsScreen() {
           <button
             type="button"
             className={styles.secondaryAction}
-            onClick={refreshQuotaAll}
-            disabled={disableControls || batchLoading}
+            onClick={() => void refreshQuotaAll()}
+            disabled={disableControls || batchLoading || refreshingAll}
           >
-            <IconRefreshCw size={14} className={batchLoading ? styles.spinning : undefined} />
+            <IconRefreshCw
+              size={14}
+              className={batchLoading || refreshingAll ? styles.spinning : undefined}
+            />
             {t('ledger.refresh_quota')}
           </button>
           <button

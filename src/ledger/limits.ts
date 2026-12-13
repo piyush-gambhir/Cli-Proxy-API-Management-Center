@@ -189,7 +189,7 @@ export function accountLimits(
     return limits;
   }
 
-  if (provider === 'antigravity' || provider === 'plugin') {
+  if (provider === 'antigravity' || provider === 'google-ultra' || provider === 'plugin') {
     type Bucket = {
       id: string;
       label?: string;
@@ -224,6 +224,29 @@ export function accountLimits(
         row.limit > 0 ? clamp(Math.round(((row.limit - row.used) / row.limit) * 100)) : null,
       resetAtMs: finiteMs(row.resetAtMs),
     }));
+  }
+
+  if (provider === 'copilot') {
+    const data = q.data as
+      | { percentRemaining?: number; remaining?: number | null; entitlement?: number | null }
+      | undefined;
+    if (!data || typeof data.percentRemaining !== 'number' || !Number.isFinite(data.percentRemaining)) {
+      return [];
+    }
+    return [
+      {
+        id: 'copilot:premium',
+        label: String(t('copilot_quota.premium')),
+        remaining: clamp(data.percentRemaining),
+        amount:
+          typeof data.remaining === 'number' &&
+          typeof data.entitlement === 'number' &&
+          data.entitlement > 0
+            ? `${data.remaining}/${data.entitlement}`
+            : undefined,
+        resetAtMs: null,
+      },
+    ];
   }
 
   if (provider === 'meta') {

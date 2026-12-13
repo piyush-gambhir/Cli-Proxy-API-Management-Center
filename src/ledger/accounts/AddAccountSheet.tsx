@@ -99,6 +99,8 @@ export function AddAccountSheet(props: AddAccountSheetProps) {
   );
 
   const focusedRef = useRef<string | null>(null);
+  // Tracks which account name (or null for an untargeted new login) owns each provider's active OAuth flow.
+  const sessionTargetRef = useRef<Record<string, string | null>>({});
   const [dialog, setDialog] = useState<Dialog>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [siwcKey, setSiwcKey] = useState(0);
@@ -125,6 +127,7 @@ export function AddAccountSheet(props: AddAccountSheetProps) {
       const card = reauthenticationProvider(file, cards);
       if (!card || disableControls) return;
       focusedRef.current = card.id;
+      sessionTargetRef.current[card.id] = file.name;
       setDialog({ kind: 'oauth', id: card.id, account: file });
       setDialogOpen(true);
       void flows.startAuth(card.id, { name: file.name });
@@ -155,7 +158,11 @@ export function AddAccountSheet(props: AddAccountSheetProps) {
     setDialog({ kind: 'oauth', id: card.id });
     setDialogOpen(true);
 
-    if (!flows.states[card.id]?.status) void flows.startAuth(card.id);
+    const hasTargetedSession = sessionTargetRef.current[card.id] != null;
+    if (!flows.states[card.id]?.status || hasTargetedSession) {
+      sessionTargetRef.current[card.id] = null;
+      void flows.startAuth(card.id);
+    }
   };
   const openVertex = () => {
     focusedRef.current = VERTEX_ID;
@@ -258,12 +265,12 @@ export function AddAccountSheet(props: AddAccountSheetProps) {
           state={flows.states[dialogCard.id] ?? {}}
           text={(suffix) => flows.providerText(dialogCard.id, suffix)}
           supportsCallback={supportsManualCallback(dialogCard)}
-          onStart={() =>
-            void flows.startAuth(
-              dialogCard.id,
-              dialog?.kind === 'oauth' && dialog.account ? { name: dialog.account.name } : undefined
-            )
-          }
+          onStart={() => {
+            const target =
+              dialog?.kind === 'oauth' && dialog.account ? { name: dialog.account.name } : undefined;
+            sessionTargetRef.current[dialogCard.id] = target?.name ?? null;
+            void flows.startAuth(dialogCard.id, target);
+          }}
           onCancel={() => void flows.cancelAuth(dialogCard.id)}
           onCallbackChange={(value) => flows.setCallbackInput(dialogCard.id, value)}
           onCallbackSubmit={() => void flows.submitCallback(dialogCard.id)}

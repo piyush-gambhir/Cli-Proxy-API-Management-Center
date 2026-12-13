@@ -34,7 +34,7 @@ import './theme.scss';
 
 const NEXT_THEME: Record<Theme, Theme> = {
   auto: 'light',
-  light: 'white',
+  light: 'dark',
   white: 'dark',
   dark: 'auto',
 };

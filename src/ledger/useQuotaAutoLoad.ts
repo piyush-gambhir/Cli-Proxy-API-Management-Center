@@ -39,7 +39,7 @@ export function useQuotaAutoLoad(
       ]);
       const status = quotaFor(entry)?.status;
 
-      if (attempted.current.has(key) && status !== undefined) return false;
+      if (attempted.current.has(key)) return false;
       if (status === 'loading') return false;
       if (status === 'success' && now - (lastAutoLoadAt.get(key) ?? 0) < AUTO_LOAD_TTL_MS) {
         return false;
