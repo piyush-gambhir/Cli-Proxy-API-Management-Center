@@ -43,8 +43,8 @@ and push (`.github/workflows/fork.yml`) and before every sync release.
 | `src/i18n/locales/*.json` | modified | One `ledger` block appended at the end of each locale. Nothing else in the files changes. |
 | `package.json` | modified | Bun 1.4.5, Node 26 `engines`, the latest dependency releases, TypeScript 7 for type-checking (`typescript7` alias; TypeScript 6 stays for typescript-eslint), and security `overrides`. |
 | `bun.lock` | modified | Follows `package.json`. |
-| `.github/workflows/ci.yml` | modified | Node 26.15.0, Bun 1.4.5 and current action versions. |
-| `.github/workflows/release.yml` | modified | Node 26.15.0, Bun 1.4.5 and current action versions. |
+| `.github/workflows/ci.yml` | modified | Node 26.15.1, Bun 1.4.5 and current action versions. |
+| `.github/workflows/release.yml` | modified | Node 26.15.1, Bun 1.4.5 and current action versions. |
 | `README.md` | modified | Bun version line, which upstream's `tests/toolchainVersion.test.ts` checks. |
 | `README_CN.md` | modified | Bun version line, as above. |
 | `AGENTS.md` | modified | Bun and Node version line, as above. |
