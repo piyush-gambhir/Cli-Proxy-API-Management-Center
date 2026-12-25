@@ -3,7 +3,7 @@ import { maskEmails } from '@/ledger/maskEmail';
 
 describe('maskEmails', () => {
   test('keeps first letters and the top-level label', () => {
-    expect(maskEmails('piyush@example.com')).toBe('p•••@s•••.ai');
+    expect(maskEmails('pat@sample.ai')).toBe('p•••@s•••.ai');
     expect(maskEmails('developer.piyushgambhir@gmail.com')).toBe('d•••@g•••.com');
   });
 
@@ -16,7 +16,7 @@ describe('maskEmails', () => {
   });
 
   test('masks an address inside a filename and leaves other text alone', () => {
-    expect(maskEmails('codex-bhaskar.bhardwaj@example.com-pro.json')).toBe('c•••@s•••.json');
+    expect(maskEmails('codex-sam.lee@sample.ai-pro.json')).toBe('c•••@s•••.json');
     expect(maskEmails('Quota refreshed for kiro-company.json')).toBe(
       'Quota refreshed for kiro-company.json'
     );
